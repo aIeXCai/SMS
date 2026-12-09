@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
+import { ArrowLeft, Save, UserRoundPen } from "lucide-react";
+import PageHeader from "@/components/ui/PageHeader";
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
 import { canWriteStudents } from "@/lib/permissions";
@@ -182,24 +184,14 @@ export default function StudentEditPage() {
   if (!canStudentWrite) return null;
 
   return (
-    <div>
-      <div className="page-header">
-        <div className="w-full px-4 mx-auto max-w-[1400px]">
-          <div className="flex flex-wrap items-center">
-            <div className="w-full md:w-2/3">
-              <h1><i className="fas fa-user-edit mr-3"></i>编辑学生信息</h1>
-              <p className="mb-0 opacity-75">修改学生基本信息，带 * 号的字段为必填项</p>
-            </div>
-            <div className="w-full md:w-1/3 text-right">
-              <Link href="/students" className="border border-white text-white px-4 py-2 rounded hover:bg-white/10 transition-colors">
-                <i className="fas fa-arrow-left mr-1"></i>返回列表
-              </Link>
-            </div>
-          </div>
-        </div>
-      </div>
+    <div className="ui-page">
+      <PageHeader
+        title="编辑学生信息"
+        icon={UserRoundPen}
+        actions={[{ label: "返回列表", href: "/students", icon: ArrowLeft }]}
+      />
 
-      <div className="w-full px-4 mx-auto max-w-[1400px]">
+      <div className="ui-page-form">
         {successMsg && (
           <div className="bg-green-50 border border-green-200 text-green-800 p-4 rounded mb-3" role="alert">
             <i className="fas fa-info-circle mr-2"></i>{successMsg}
@@ -213,13 +205,13 @@ export default function StudentEditPage() {
           </div>
         )}
 
-        <div className="flex flex-wrap justify-center">
-          <div className="w-full lg:w-2/3">
-            <div className="form-card mb-5">
-              <div className="form-card-header">
-                <h5 className="mb-0"><i className="fas fa-user-edit mr-2"></i>学生信息</h5>
+        <div className="w-full">
+          <div className="w-full min-w-0">
+            <section className="ui-panel">
+              <div className="ui-panel__head">
+                <h2 className="ui-panel__title"><UserRoundPen size={16} aria-hidden="true" />学生信息</h2>
               </div>
-              <div className="form-card-body">
+              <div className="ui-panel__body">
                 <form onSubmit={handleSubmit}>
                   <StudentFormFields
                     formData={formData}
@@ -228,48 +220,20 @@ export default function StudentEditPage() {
                     onChange={handleChange}
                   />
 
-                  <div className="flex justify-center mt-4">
-                    <div className="btn-group-custom flex">
-                      <Link href="/students" className="btn-outline-secondary btn-custom mr-3">
-                        <i className="fas fa-times mr-2"></i>取消
-                      </Link>
-                      <button type="submit" className="btn-primary btn-custom" disabled={isSubmitting}>
-                        <i className="fas fa-save mr-2"></i>
-                        {isSubmitting ? "保存中..." : "保存修改"}
-                      </button>
-                    </div>
+                  <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-gray-200 pt-4">
+                    <Link href="/students" className="ui-btn ui-btn--ghost">取消</Link>
+                    <button type="submit" className="ui-btn ui-btn--primary min-w-28" disabled={isSubmitting}>
+                      <Save size={16} aria-hidden="true" />
+                      {isSubmitting ? "保存中..." : "保存修改"}
+                    </button>
                   </div>
                 </form>
               </div>
-            </div>
+            </section>
           </div>
         </div>
       </div>
 
-      {/* kept because: page-header gradient, form-card gradient header, pseudo-elements (::after), media queries */}
-      <style jsx global>{`
-        .page-header { background: rgb(1,135,108); color: white; padding: 2rem 0; margin-bottom: 2rem; border-radius: 10px; }
-        .page-header h1 { margin: 0; font-weight: 600; }
-        .form-card { border: none; border-radius: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); overflow: hidden; background: white; }
-        .form-card-header { background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%); border-bottom: 1px solid #dee2e6; padding: 1.5rem; }
-        .form-card-body { padding: 2rem; }
-        .form-floating { margin-bottom: 1.5rem; }
-        .form-floating > .form-control, .form-floating > .form-select { height: calc(3.5rem + 2px); line-height: 1.25; width: 100%; border: 1px solid #ced4da; border-radius: 0.375rem; padding: 1rem 0.75rem; }
-        .form-floating > label { padding: 1rem 0.75rem; }
-        .invalid-feedback { display: block; width: 100%; margin-top: 0.25rem; font-size: 0.875rem; color: #dc3545; }
-        .btn-group-custom { gap: 1rem; }
-        .btn-custom { padding: 0.75rem 2rem; font-weight: 500; border-radius: 25px; transition: all 0.3s ease; }
-        .btn-custom:hover { transform: translateY(-2px); box-shadow: 0 4px 8px rgba(0,0,0,0.2); }
-        .btn-primary.btn-custom { background: linear-gradient(135deg, #007bff, #0056b3); border: none; color: white; }
-        .btn-outline-secondary.btn-custom { background: transparent; border: 1px solid #6c757d; color: #6c757d; }
-        .required-field::after { content: ' *'; color: #dc3545; }
-        @media (max-width: 768px) {
-          .page-header { padding: 1rem 0; margin-bottom: 1rem; }
-          .form-card-body { padding: 1rem; }
-          .btn-group-custom { flex-direction: column; }
-          .btn-custom { width: 100%; margin-bottom: 0.5rem; }
-        }
-      `}</style>
     </div>
   );
 }

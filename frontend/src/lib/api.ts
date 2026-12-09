@@ -63,9 +63,10 @@ async function request<T>(
 
   if (!res.ok) {
     const errorBody = await res.json().catch(() => ({}));
+    const message = errorBody?.message || errorBody?.detail || (typeof errorBody?.error === "string" ? errorBody.error : undefined);
+    const validationMessage = Array.isArray(errorBody) ? errorBody.find((item) => typeof item === "string") : undefined;
     throw new Error(
-      (errorBody as Record<string, unknown>).message as string ||
-      (errorBody as Record<string, unknown>).detail as string ||
+      (typeof message === "string" && message) || validationMessage ||
       `Request failed: ${res.status}`
     );
   }
@@ -81,6 +82,8 @@ export const api = {
     request<T>('POST', path, { body, params }),
   put: <T>(path: string, body?: unknown, params?: ParamRecord) =>
     request<T>('PUT', path, { body, params }),
+  patch: <T>(path: string, body?: unknown) =>
+    request<T>('PATCH', path, { body }),
   delete: <T>(path: string, params?: ParamRecord) =>
     request<T>('DELETE', path, { params }),
 
@@ -122,7 +125,8 @@ export const api = {
     }
     if (!res.ok) {
       const error = await res.json().catch(() => ({}));
-      throw new Error((error as Record<string, unknown>).message as string || (error as Record<string, unknown>).detail as string || 'Download failed');
+      const message = [error?.error, error?.message, error?.detail].find((value) => typeof value === 'string' && value);
+      throw new Error(message || '下载失败，请稍后重试。');
     }
     return res;
   },

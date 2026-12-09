@@ -1,77 +1,41 @@
 "use client";
 
+import { GraduationCap, UserCheck, UserMinus, Users } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { Stats } from "./types";
 
 interface Props {
   stats: Stats | null;
 }
 
+interface CardDef {
+  label: string;
+  value: number | undefined;
+  icon: LucideIcon;
+  tone: string;
+}
+
 export default function StudentStatsCards({ stats }: Props) {
+  const cards: CardDef[] = [
+    { label: "学生总数", value: stats?.total_students, icon: Users, tone: "ui-stat--emerald" },
+    { label: "在读学生", value: stats?.active_students, icon: UserCheck, tone: "ui-stat--blue" },
+    { label: "已毕业", value: stats?.graduated_students, icon: GraduationCap, tone: "ui-stat--indigo" },
+    { label: "休学", value: stats?.suspended_students, icon: UserMinus, tone: "ui-stat--amber" },
+  ];
+
   return (
-    <div className="flex flex-wrap gap-4 mb-4">
-      <div className="flex-1 min-w-[200px]">
-        <div className="stats-card p-4 rounded-lg">
-          <div className="flex justify-between items-center">
-            <div>
-              <h5 className="text-lg font-bold text-white/80">学生总数</h5>
-              <p className="text-2xl font-bold text-white mb-0">
-                {stats ? stats.total_students : "--"}
-              </p>
-            </div>
-            <div className="stats-icon bg-blue-500">
-              <i className="fas fa-users"></i>
-            </div>
+    <div className="ui-stats-grid">
+      {cards.map(({ label, value, icon: Icon, tone }) => (
+        <div key={label} className={`ui-stat ${tone}`}>
+          <div className="min-w-0">
+            <p className="ui-stat__label">{label}</p>
+            <p className="ui-stat__value">{value ?? "--"}</p>
           </div>
+          <span className="ui-stat__icon">
+            <Icon size={20} strokeWidth={2.1} aria-hidden />
+          </span>
         </div>
-      </div>
-
-      <div className="flex-1 min-w-[200px]">
-        <div className="stats-card p-4 rounded-lg">
-          <div className="flex justify-between items-center">
-            <div>
-              <h5 className="text-lg font-bold text-white/80">在读学生</h5>
-              <p className="text-2xl font-bold text-white mb-0">
-                {stats ? stats.active_students : "--"}
-              </p>
-            </div>
-            <div className="stats-icon bg-green-500">
-              <i className="fas fa-user-check"></i>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="flex-1 min-w-[200px]">
-        <div className="stats-card p-4 rounded-lg">
-          <div className="flex justify-between items-center">
-            <div>
-              <h5 className="text-lg font-bold text-white/80">已毕业</h5>
-              <p className="text-2xl font-bold text-white mb-0">
-                {stats ? stats.graduated_students : "--"}
-              </p>
-            </div>
-            <div className="stats-icon bg-cyan-500">
-              <i className="fas fa-graduation-cap"></i>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="flex-1 min-w-[200px]">
-        <div className="stats-card p-4 rounded-lg">
-          <div className="flex justify-between items-center">
-            <div>
-              <h5 className="text-lg font-bold text-white/80">休学</h5>
-              <p className="text-2xl font-bold text-white mb-0">
-                {stats ? stats.suspended_students : "--"}
-              </p>
-            </div>
-            <div className="stats-icon bg-yellow-500">
-              <i className="fas fa-user-slash"></i>
-            </div>
-          </div>
-        </div>
-      </div>
+      ))}
     </div>
   );
 }

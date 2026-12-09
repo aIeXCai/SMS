@@ -36,7 +36,7 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
     if (pathname?.startsWith("/analysis")) {
       setAnalysisOpen(true);
     }
-    if (pathname?.startsWith("/scores")) {
+    if (pathname?.startsWith("/scores") || pathname?.startsWith("/analysis")) {
       setScoresOpen(true);
     }
     if (pathname?.startsWith("/target-students")) {
@@ -153,6 +153,9 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
                       )}
                     </li>
                     <li className="nav-item">
+                      {makeLink("/analysis/trend", "趋势分析", "", pathname.startsWith("/analysis/trend"))}
+                    </li>
+                    <li className="nav-item">
                       {makeLink(
                         "/analysis/student",
                         "个人分析",
@@ -188,6 +191,13 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
                       {makeLink("/target-students/tracking", "变化追踪", "", pathname.startsWith("/target-students/tracking"))}
                     </li>
                   </ul>
+                </li>
+              </ul>
+            </div>
+            <div className="nav-section border-t border-gray-200">
+              <ul>
+                <li className="nav-item">
+                  {makeLink("/teaching-settings", "教学设置", "fa-cog", pathname === "/teaching-settings")}
                 </li>
               </ul>
             </div>
@@ -228,6 +238,9 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
                 </li>
                 <li className="nav-item">
                   {makeLink("/analysis/class-grade", "成绩分析", "fa-chart-bar", pathname.startsWith("/analysis/class-grade"))}
+                </li>
+                <li className="nav-item">
+                  {makeLink("/analysis/trend", "趋势分析", "fa-chart-line", pathname.startsWith("/analysis/trend"))}
                 </li>
                 <li className="nav-item">
                   {makeLink("/analysis/student", "个人分析", "fa-chart-bar", pathname.startsWith("/analysis/student"))}
@@ -300,6 +313,9 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
                   <ul className="nav-submenu">
                     <li className="nav-item">
                       {makeLink("/analysis/class-grade", "班级对比", "", pathname.startsWith("/analysis/class-grade"))}
+                    </li>
+                    <li className="nav-item">
+                      {makeLink("/analysis/trend", "趋势分析", "", pathname.startsWith("/analysis/trend"))}
                     </li>
                     <li className="nav-item">
                       {makeLink("/analysis/student", "个人追踪", "", pathname.startsWith("/analysis/student"))}

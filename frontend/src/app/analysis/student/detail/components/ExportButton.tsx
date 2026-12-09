@@ -1,14 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import { FileSpreadsheet, LoaderCircle, X } from "lucide-react";
 import { api } from "@/lib/api";
 import type { AnalysisData } from "./types";
 
 type Props = {
   studentId: string;
-  disabled: boolean;
   studentInfo: AnalysisData["student_info"] | undefined;
-};
+} & ({ mode: "history" } | { mode: "current"; examId: number; compareId: string; threshold: number });
 
 function parseFileName(disposition: string | null, fallback: string): string {
   if (!disposition) return fallback;
@@ -21,7 +21,9 @@ function parseFileName(disposition: string | null, fallback: string): string {
   return fallback;
 }
 
-export default function ExportButton({ studentId, disabled, studentInfo }: Props) {
+export default function ExportButton(props: Props) {
+  const { studentId, studentInfo, mode } = props;
+  const label = mode === "current" ? "本次考试" : "历次考试";
   const [isExporting, setIsExporting] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "danger"; text: string } | null>(null);
 
@@ -30,31 +32,24 @@ export default function ExportButton({ studentId, disabled, studentInfo }: Props
     setIsExporting(true);
     setNotice(null);
     try {
-      const resp = await api.downloadBlob('/scores/student-analysis-report-export/', { student_id: studentId });
-      if (!resp.ok) {
-        let msg = "导出失败，请稍后重试。";
-        try {
-          const err = await resp.json();
-          if (err?.error) msg = err.error;
-        } catch {
-          if (resp.status === 404) msg = "学生不存在，无法导出。";
-          if (resp.status === 400) msg = "该学生暂无可导出的分析数据。";
-        }
-        throw new Error(msg);
-      }
-
+      const resp = await api.downloadBlob('/scores/student-analysis-report-export/', {
+        student_id: studentId, mode,
+        ...(props.mode === "current" ? {
+          selected_exam_id: String(props.examId), compare_exam_id: props.compareId, threshold: String(props.threshold),
+        } : {}),
+      });
       const blob = await resp.blob();
       if (!blob || blob.size === 0) throw new Error("导出文件为空，请稍后重试。");
 
       const disposition = resp.headers.get("Content-Disposition") || resp.headers.get("content-disposition");
-      const fallback = `${studentInfo?.grade_level || ""}${studentInfo?.class_name || ""}${studentInfo?.name || "未知学生"}个人成绩分析报告.xlsx`;
+      const fallback = `${studentInfo?.name || "学生"}-${label}.xlsx`;
       const fileName = parseFileName(disposition, fallback);
 
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url; a.download = fileName;
       document.body.appendChild(a); a.click(); a.remove();
-      window.URL.revokeObjectURL(url);
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
 
       setNotice({ type: "success", text: "导出成功，文件已开始下载。" });
     } catch (error) {
@@ -70,15 +65,15 @@ export default function ExportButton({ studentId, disabled, studentInfo }: Props
 
   return (
     <>
-      <button type="button" className="btn-export" onClick={handleExport} disabled={disabled || isExporting}>
-        <i className={`fas ${isExporting ? "fa-spinner fa-spin" : "fa-file-excel"} mr-2`}></i>
-        {isExporting ? "导出中..." : "导出个人报告"}
+      <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" onClick={handleExport} disabled={!studentId || isExporting}>
+        {isExporting ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <FileSpreadsheet size={16} aria-hidden />}
+        {isExporting ? "导出中..." : `导出${label} Excel`}
       </button>
       {notice && (
         <div className={`fixed top-4 right-4 z-50 shadow-lg ${alertClass}`} role="alert">
           <i className={`fas ${notice.type === "success" ? "fa-check-circle" : "fa-exclamation-circle"} mr-2`}></i>
           {notice.text}
-          <button type="button" className="ml-3 bg-transparent border-none cursor-pointer opacity-50 hover:opacity-100" onClick={() => setNotice(null)}>&times;</button>
+          <button type="button" aria-label="关闭通知" className="ml-3 bg-transparent border-none cursor-pointer opacity-50 hover:opacity-100" onClick={() => setNotice(null)}><X size={14} aria-hidden /></button>
         </div>
       )}
     </>

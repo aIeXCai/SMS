@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
-import Link from "next/link";
+import { ArrowLeft, Pencil } from "lucide-react";
+import PageHeader from "@/components/ui/PageHeader";
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
 import { canWriteExams } from "@/lib/permissions";
@@ -11,7 +12,7 @@ import ExamBasicInfoForm from "../../components/ExamBasicInfoForm";
 import ExamSubjectsForm from "../../components/ExamSubjectsForm";
 
 type Option = { value: string; label: string };
-type ExamOptions = { academic_years: Option[]; grade_levels: Option[] };
+type ExamOptions = { academic_years: Option[]; grade_levels: Option[]; grades_by_year?: Record<string, Option[]> };
 type SubjectRow = { subject_code: string; max_score: number | "" };
 
 type ExamDetail = {
@@ -159,24 +160,15 @@ export default function EditExamPage() {
   if (!canExamWrite) return null;
 
   return (
-    <div>
-      <div className="page-header">
-        <div className="w-full px-4 mx-auto max-w-[1400px]">
-          <div className="flex flex-wrap items-center">
-            <div className="w-full md:w-2/3">
-              <h1><i className="fas fa-edit mr-3"></i>编辑考试</h1>
-              <p className="mb-0 opacity-75">修改考试基本信息及科目配置</p>
-            </div>
-            <div className="w-full md:w-1/3 text-right">
-              <Link href="/exams" className="bg-white border border-gray-300 px-4 py-2 rounded hover:bg-gray-50 transition-colors">
-                <i className="fas fa-arrow-left mr-2"></i>返回列表
-              </Link>
-            </div>
-          </div>
-        </div>
-      </div>
+    <div className="ui-page">
+      <PageHeader
+        title="编辑考试"
+        description="修改考试基本信息及科目配置"
+        icon={Pencil}
+        actions={[{ label: "返回列表", href: "/exams", icon: ArrowLeft, variant: "light" }]}
+      />
 
-      <div className="w-full px-4 mx-auto" style={{ maxWidth: 760 }}>
+      <div className="ui-page-form">
         <ExamStepIndicator step={step} />
 
         {step === 1 && (
@@ -220,13 +212,6 @@ export default function EditExamPage() {
           />
         )}
       </div>
-
-      {/* kept because: page-header gradient */}
-      <style jsx global>{`
-        .page-header { background: rgb(1, 135, 108); color: white; padding: 2rem 0; margin-bottom: 2rem; border-radius: 10px; }
-        .page-header h1 { margin: 0; font-weight: 600; }
-        @media (max-width: 768px) { .page-header { padding: 1rem 0; margin-bottom: 1rem; } }
-      `}</style>
     </div>
   );
 }

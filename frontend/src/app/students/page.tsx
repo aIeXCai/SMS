@@ -2,15 +2,15 @@
 
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import { FileUp, UserPlus, Users } from "lucide-react";
+import PageHeader from "@/components/ui/PageHeader";
 import { useAuth } from "@/contexts/AuthContext";
-import BatchImportModal from "./BatchImportModal";
+import WorkbookImport, { WorkbookImportNotice, type ImportCounts } from "@/components/WorkbookImport";
 import { canWriteStudents } from "@/lib/permissions";
 import StudentStatsCards from "./components/StudentStatsCards";
 import StudentFilterBar from "./components/StudentFilterBar";
 import StudentBatchBar from "./components/StudentBatchBar";
 import StudentTable from "./components/StudentTable";
-import StudentsPageStyles from "./components/StudentsPageStyles";
 import { useStudentList } from "./hooks/useStudentList";
 
 export default function StudentsPage() {
@@ -35,6 +35,7 @@ export default function StudentsPage() {
   } = useStudentList(token ?? undefined);
 
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [importCounts, setImportCounts] = useState<ImportCounts | null>(null);
 
   // Role-aware title & subtitle
   const { pageTitle, pageSubtitle } = useMemo(() => {
@@ -92,31 +93,22 @@ export default function StudentsPage() {
   }
 
   return (
-    <div>
-      <div className="page-header">
-        <div className="w-full px-4 mx-auto max-w-[1400px]">
-          <div className="flex flex-wrap items-center">
-            <div className="w-full md:w-2/3">
-              <h1><i className="fas fa-users mr-3"></i>{pageTitle}</h1>
-              <p className="mb-0 opacity-75">{pageSubtitle}</p>
-            </div>
-            <div className="w-full md:w-1/3 text-right">
-              {canStudentWrite && (
-                <>
-                  <Link href="/students/add" className="secondary-action mr-2">
-                    <i className="fas fa-plus mr-2"></i>新增学生
-                  </Link>
-                  <Link href="#" onClick={(e) => { e.preventDefault(); setIsImportModalOpen(true); }} className="secondary-action">
-                    <i className="fas fa-file-import mr-2"></i>批量导入
-                  </Link>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
+    <div className="ui-page">
+      <PageHeader
+        title={pageTitle}
+        description={pageSubtitle}
+        icon={Users}
+        actions={
+          canStudentWrite
+            ? [
+                { label: "新增学生", href: "/students/add", icon: UserPlus },
+                { label: "批量导入", onClick: () => setIsImportModalOpen(true), icon: FileUp, variant: "glass" },
+              ]
+            : undefined
+        }
+      />
 
-      <div className="w-full px-4 mx-auto max-w-[1400px]">
+      <div className="w-full">
         <StudentStatsCards stats={stats} />
 
         <StudentFilterBar
@@ -160,52 +152,15 @@ export default function StudentsPage() {
         />
       </div>
 
-      <StudentsPageStyles />
-
-      {canStudentWrite && (
-        <BatchImportModal
-          isOpen={isImportModalOpen}
+      {canStudentWrite && isImportModalOpen && (
+        <WorkbookImport
+          kind="students"
           onClose={() => setIsImportModalOpen(false)}
-          onSuccess={() => { fetchStudents(); fetchStats(); }}
+          onSuccess={(counts) => { setImportCounts(counts); fetchStudents(); fetchStats(); }}
         />
       )}
+      {importCounts && !isImportModalOpen && <WorkbookImportNotice counts={importCounts} onDismiss={() => setImportCounts(null)} />}
 
-      {/* kept because: page-header gradient + secondary-action button style */}
-      <style jsx global>{`
-        .page-header {
-          background: rgb(1, 135, 108);
-          color: white;
-          padding: 2rem 0;
-          margin-bottom: 2rem;
-          border-radius: 10px;
-        }
-        a.secondary-action,
-        a.secondary-action:link,
-        a.secondary-action:visited,
-        a.secondary-action:hover,
-        a.secondary-action:active {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          min-height: 44px;
-          min-width: 144px;
-          padding: 0 16px;
-          border-radius: 12px;
-          background: rgba(255, 255, 255, 0.72);
-          color: #2f3a4b;
-          font-size: 14px;
-          text-decoration: none;
-          backdrop-filter: blur(8px);
-          -webkit-backdrop-filter: blur(8px);
-          transition: all 0.2s ease;
-          cursor: pointer;
-        }
-        a.secondary-action:hover {
-          background: rgba(255, 255, 255, 0.9);
-          color: #1a2535;
-          box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-        }
-      `}</style>
     </div>
   );
 }

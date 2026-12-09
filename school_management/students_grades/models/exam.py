@@ -79,6 +79,34 @@ class Exam(models.Model):
         blank = True
     )
     date = models.DateField(verbose_name="考試日期")
+    rules_snapshot = models.JSONField(default=dict, blank=True)
+    participant_snapshot = models.JSONField(null=True, blank=True)
+
+    def resolved_participants(self, class_ids=None):
+        if self.participant_snapshot is None:
+            return None
+        from .student import Student
+
+        rows = [
+            row for row in self.participant_snapshot
+            if class_ids is None or row['class_id'] in class_ids
+        ]
+        students = dict(Student.objects.filter(
+            student_id__in=[row['student_number'] for row in rows if 'student_number' in row],
+        ).values_list('student_id', 'pk'))
+        legacy_ids = [row['student_id'] for row in rows if 'student_number' not in row and 'student_id' in row]
+        legacy = set(Student.objects.filter(pk__in=legacy_ids, cohort=self.grade_level).values_list('pk', flat=True)) if legacy_ids else set()
+        resolved = {}
+        for row in rows:
+            old_pk = row.get('student_id')
+            pk = students.get(row['student_number']) if 'student_number' in row else old_pk if old_pk in legacy else None
+            if pk is not None:
+                resolved[pk] = row
+        return resolved
+
+    def participant_ids(self, class_ids=None):
+        rows = self.resolved_participants(class_ids)
+        return None if rows is None else list(rows)
     # 适用年级：改造后存储 cohort 值（如"初中2026级"）
     grade_level = models.CharField(
         max_length=20,
@@ -200,6 +228,7 @@ class ExamSubject(models.Model):
         verbose_name="满分",
         help_text="该科目在此次考试中的满分"
     )
+    include_total = models.BooleanField(default=True)
     
     # 自动时间戳
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间")

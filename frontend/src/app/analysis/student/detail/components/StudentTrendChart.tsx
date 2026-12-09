@@ -5,8 +5,26 @@ import type { TooltipItem } from "chart.js";
 import Chart, { TREND_LINE_COLORS, RESPONSIVE_CHART } from "@/lib/chart";
 import type { AnalysisData } from "./types";
 import { getExamDisplayText } from "./types";
+import { Panel } from "../../../class-grade/report-ui";
+import styles from "../../../class-grade/class-report.module.css";
+import { TrendingUp } from "lucide-react";
 
 type Props = { data: AnalysisData };
+
+export function gradeRankRange(values: (number | null)[]) {
+  const ranks = values.filter((rank): rank is number => rank !== null && Number.isInteger(rank) && rank >= 1);
+  if (!ranks.length) return { min: 1 };
+  const best = Math.min(...ranks), worst = Math.max(...ranks);
+  const spread = worst - best;
+  const padding = Math.max(3, Math.ceil(spread * 0.12));
+  const target = (spread + 2 * padding) / 6;
+  const magnitude = Math.max(1, 10 ** Math.floor(Math.log10(target)));
+  const step = ([1, 2, 5, 10].find((factor) => factor * magnitude >= target) ?? 10) * magnitude;
+  return {
+    min: Math.max(1, Math.floor((best - padding) / step) * step),
+    max: Math.ceil((worst + padding) / step) * step,
+  };
+}
 
 export default function StudentTrendChart({ data }: Props) {
   // Filter state
@@ -18,7 +36,13 @@ export default function StudentTrendChart({ data }: Props) {
   const [rankType, setRankType] = useState<"class" | "grade">("grade");
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const chartRef = useRef<Chart | null>(null);
+  const rankToggle = useRef<HTMLButtonElement>(null);
+
+  function chooseRankType(value: "class" | "grade") {
+    setRankType(value);
+    setRankTypeOpen(false);
+    rankToggle.current?.focus();
+  }
 
   // Close dropdowns on outside click
   useEffect(() => {
@@ -52,28 +76,26 @@ export default function StudentTrendChart({ data }: Props) {
   const toggleAllExams = useCallback((checked: boolean) => setSelectedExams(checked ? ["all"] : []), []);
   const toggleExam = useCallback((id: string, checked: boolean) => {
     setSelectedExams((prev) => {
-      let next = prev.includes("all") ? [] : [...prev];
+      let next = prev.includes("all") ? data.exams.map((exam) => String(exam.id)) : [...prev];
       if (checked) { if (!next.includes(id)) next.push(id); }
       else next = next.filter((i) => i !== id);
       return next;
     });
-  }, []);
+  }, [data.exams]);
 
   const toggleAllSubjects = useCallback((checked: boolean) => setSelectedSubjects(checked ? ["all"] : []), []);
   const toggleSubject = useCallback((code: string, checked: boolean) => {
     setSelectedSubjects((prev) => {
-      let next = prev.includes("all") ? [] : [...prev];
+      let next = prev.includes("all") ? ["total", ...data.subjects] : [...prev];
       if (checked) { if (!next.includes(code)) next.push(code); }
       else next = next.filter((c) => c !== code);
       return next;
     });
-  }, []);
+  }, [data.subjects]);
 
   // Draw chart
   useEffect(() => {
     if (!canvasRef.current) return;
-    chartRef.current?.destroy();
-    chartRef.current = null;
     if (trendExams.length === 0 || trendSubjects.length === 0) return;
 
     const labelRankText = rankType === "class" ? "班级排名" : "年级排名";
@@ -99,14 +121,15 @@ export default function StudentTrendChart({ data }: Props) {
       };
     });
 
-    chartRef.current = new Chart(canvasRef.current, {
+    const chart = new Chart(canvasRef.current, {
       type: "line",
       data: { labels: trendExams.map(getExamDisplayText), datasets },
       options: {
         ...RESPONSIVE_CHART,
         scales: {
           y: {
-            reverse: true, min: 1,
+            reverse: true,
+            ...(rankType === "grade" ? gradeRankRange(datasets.flatMap((series) => series.data)) : { min: 1 }),
             title: { display: true, text: "排名" },
             ticks: { callback: (v: string | number) => { const n = Number(v); return Number.isInteger(n) && n >= 1 ? `${n}` : ""; } },
           },
@@ -126,15 +149,11 @@ export default function StudentTrendChart({ data }: Props) {
       },
     });
 
-    return () => { chartRef.current?.destroy(); chartRef.current = null; };
+    return () => chart.destroy();
   }, [data, trendExams, trendSubjects, rankType]);
 
   return (
-    <div className="flex flex-wrap mb-6">
-      <div className="w-full">
-        <div className="chart-card">
-          <div className="card-header"><h5><i className="fas fa-chart-line mr-2"></i>排名趋势分析</h5></div>
-          <div className="card-body">
+    <Panel title="排名趋势分析" icon={TrendingUp}>
             <div className="chart-filters">
               <div className="flex flex-wrap gap-3">
                 {/* --- Exam multiselect --- */}
@@ -146,12 +165,12 @@ export default function StudentTrendChart({ data }: Props) {
                         onClick={() => { setExamOpen((v) => !v); setSubjectOpen(false); setRankTypeOpen(false); }}>
                         <span>{examText}</span><i className="fas fa-chevron-down filter-dropdown-arrow"></i>
                       </button>
-                      <div className={`filter-dropdown-menu ${examOpen ? "show" : ""}`}>
+                        <div className={`filter-dropdown-menu ${examOpen ? "show" : ""}`} hidden={!examOpen}>
                         <div className="filter-dropdown-header"><small className="text-gray-500">多选考试 (<span>{selectedExams.includes("all") ? data.exams.length : selectedExams.length}</span> 个已选择)</small></div>
                         <label className="filter-dropdown-item"><input type="checkbox" className="rounded border-gray-300" checked={selectedExams.includes("all")} onChange={(e) => toggleAllExams(e.target.checked)} />所有考试</label>
                         {data.exams.map((ex) => (
                           <label key={ex.id} className="filter-dropdown-item">
-                            <input type="checkbox" className="rounded border-gray-300" checked={!selectedExams.includes("all") && selectedExams.includes(String(ex.id))} onChange={(e) => toggleExam(String(ex.id), e.target.checked)} />{getExamDisplayText(ex)}
+                            <input type="checkbox" className="rounded border-gray-300" checked={selectedExams.includes("all") || selectedExams.includes(String(ex.id))} onChange={(e) => toggleExam(String(ex.id), e.target.checked)} />{ex.exam_date} · {getExamDisplayText(ex)}
                           </label>
                         ))}
                       </div>
@@ -168,12 +187,12 @@ export default function StudentTrendChart({ data }: Props) {
                         onClick={() => { setSubjectOpen((v) => !v); setExamOpen(false); setRankTypeOpen(false); }}>
                         <span>{subjectText}</span><i className="fas fa-chevron-down filter-dropdown-arrow"></i>
                       </button>
-                      <div className={`filter-dropdown-menu ${subjectOpen ? "show" : ""}`}>
+                      <div className={`filter-dropdown-menu ${subjectOpen ? "show" : ""}`} hidden={!subjectOpen}>
                         <div className="filter-dropdown-header"><small className="text-gray-500">多选科目 (<span>{selectedSubjects.includes("all") ? data.subjects.length + 1 : selectedSubjects.length}</span> 个已选择)</small></div>
                         <label className="filter-dropdown-item"><input type="checkbox" className="rounded border-gray-300" checked={selectedSubjects.includes("all")} onChange={(e) => toggleAllSubjects(e.target.checked)} />所有科目</label>
-                        <label className="filter-dropdown-item"><input type="checkbox" className="rounded border-gray-300" checked={!selectedSubjects.includes("all") && selectedSubjects.includes("total")} onChange={(e) => toggleSubject("total", e.target.checked)} />总分</label>
+                        <label className="filter-dropdown-item"><input type="checkbox" className="rounded border-gray-300" checked={selectedSubjects.includes("all") || selectedSubjects.includes("total")} onChange={(e) => toggleSubject("total", e.target.checked)} />总分</label>
                         {data.subjects.map((s) => (
-                          <label key={s} className="filter-dropdown-item"><input type="checkbox" className="rounded border-gray-300" checked={!selectedSubjects.includes("all") && selectedSubjects.includes(s)} onChange={(e) => toggleSubject(s, e.target.checked)} />{s}</label>
+                          <label key={s} className="filter-dropdown-item"><input type="checkbox" className="rounded border-gray-300" checked={selectedSubjects.includes("all") || selectedSubjects.includes(s)} onChange={(e) => toggleSubject(s, e.target.checked)} />{s}</label>
                         ))}
                       </div>
                     </div>
@@ -184,24 +203,26 @@ export default function StudentTrendChart({ data }: Props) {
                 <div className="flex-1 min-w-0">
                   <div className="filter-group">
                     <label><i className="fas fa-trophy mr-2 text-yellow-600"></i>排名类型</label>
-                    <div className="filter-dropdown">
-                      <button type="button" className={`filter-dropdown-toggle ${rankTypeOpen ? "active" : ""}`}
+                    <div className="filter-dropdown" onKeyDown={(event) => {
+                      if (event.key !== "Escape" || !rankTypeOpen) return;
+                      setRankTypeOpen(false);
+                      rankToggle.current?.focus();
+                    }}>
+                      <button ref={rankToggle} type="button" aria-expanded={rankTypeOpen} aria-controls="student-trend-rank-options" className={`filter-dropdown-toggle ${rankTypeOpen ? "active" : ""}`}
                         onClick={() => { setRankTypeOpen((v) => !v); setExamOpen(false); setSubjectOpen(false); }}>
                         <span>{rankType === "class" ? "班级排名" : "年级排名"}</span><i className="fas fa-chevron-down filter-dropdown-arrow"></i>
                       </button>
-                      <div className={`filter-dropdown-menu ${rankTypeOpen ? "show" : ""}`}>
-                        <div className={`filter-dropdown-item ${rankType === "class" ? "selected" : ""}`} onClick={() => { setRankType("class"); setRankTypeOpen(false); }}>班级排名</div>
-                        <div className={`filter-dropdown-item ${rankType === "grade" ? "selected" : ""}`} onClick={() => { setRankType("grade"); setRankTypeOpen(false); }}>年级排名</div>
+                      <div id="student-trend-rank-options" className={`filter-dropdown-menu ${rankTypeOpen ? "show" : ""}`} hidden={!rankTypeOpen}>
+                        <button type="button" aria-pressed={rankType === "class"} className={`filter-dropdown-item ${rankType === "class" ? "selected" : ""}`} onClick={() => chooseRankType("class")}>班级排名</button>
+                        <button type="button" aria-pressed={rankType === "grade"} className={`filter-dropdown-item ${rankType === "grade" ? "selected" : ""}`} onClick={() => chooseRankType("grade")}>年级排名</button>
                       </div>
                     </div>
                   </div>
                 </div>
               </div>
             </div>
-            <div className="chart-container-large"><canvas ref={canvasRef} id="trendChart"></canvas></div>
-          </div>
-        </div>
-      </div>
-    </div>
+            <div className={styles.chartScroll}><div className={styles.chart} style={{ minWidth: trendExams.length * 120 }}><canvas ref={canvasRef} id="trendChart" role="img" aria-label={rankType === "grade" ? "年级排名趋势" : "班级排名趋势"} /></div></div>
+            <p className={styles.chartNote}>排名越小越靠上；缺少有效排名的考试不连线。{rankType === "grade" && "纵轴按所选排名调整。"}</p>
+    </Panel>
   );
 }

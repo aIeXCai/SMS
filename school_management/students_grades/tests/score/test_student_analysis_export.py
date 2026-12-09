@@ -68,11 +68,49 @@ class StudentAnalysisExportApiTests(BaseTestCase):
             total_score_rank_in_class=3,
         )
 
-    def _export(self, student_id):
+    def _export(self, student_id, **options):
         return self.client.get(
             "/api/scores/student-analysis-report-export",
-            {"student_id": str(student_id)},
+            {"student_id": str(student_id), **options},
         )
+
+    def test_current_export_uses_selected_exam_and_bordered_tables(self):
+        response = self._export(self.student.pk, mode="current", selected_exam_id=self.exam1.pk, threshold=25)
+        self.assertEqual(response.status_code, 200, response.content[:200])
+        workbook = openpyxl.load_workbook(BytesIO(response.content))
+        self.assertEqual(workbook.sheetnames, ["本次考试", "科目明细"])
+        overview = workbook["本次考试"]
+        self.assertIn("期中", overview["B4"].value)
+        self.assertEqual(overview["B7"].value, 193)
+        self.assertEqual(overview["B7"].font.name, "Times New Roman")
+        self.assertEqual(overview["B6"].font.name, "宋体")
+        self.assertEqual(overview["J12"].border.right.style, "thin")
+        self.assertEqual(workbook["科目明细"]["E7"].border.bottom.style, "thin")
+        self.assertFalse(overview._charts)
+        self.assertEqual(self._export(self.student.pk, mode="current", selected_exam_id=self.exam1.pk,
+                                      compare_exam_id=self.exam2.pk).status_code, 400)
+        self.assertEqual(self._export(self.student.pk, mode="current", selected_exam_id=99999).status_code, 400)
+
+    def test_history_export_has_native_chart_rank_columns_and_numeric_rates(self):
+        Score.objects.filter(exam=self.exam2, subject="语文").update(score_value=None)
+        response = self._export(self.student.pk, mode="history")
+        self.assertEqual(response.status_code, 200, response.content[:200])
+        workbook = openpyxl.load_workbook(BytesIO(response.content))
+        self.assertEqual(workbook.sheetnames, ["年级排名趋势", "历次变化摘要", "得分率评价"])
+        trend, summary, rates = workbook.worksheets
+        chart, = trend._charts
+        self.assertEqual((chart.anchor._from.col, chart.anchor._from.row), (1, 13))
+        self.assertEqual(chart.y_axis.scaling.orientation, "maxMin")
+        self.assertEqual(chart.display_blanks, "gap")
+        self.assertIsNone(chart.dataLabels)
+        self.assertEqual([p.v for p in chart.series[0].cat.strRef.strCache.pt], ["期中", "期末"])
+        self.assertEqual([c.value for c in summary[11][7:10]], ["成绩", "级排", "班排"])
+        self.assertEqual([c.value for c in summary[13][7:10]], ["缺考", None, None])
+        self.assertEqual(summary["I13"].border.left.style, "thin")
+        self.assertEqual([c.value for c in rates[6][1:5]], ["科目", "期中", "期末", "数值评价"])
+        self.assertAlmostEqual(rates["C8"].value, 95 / 150)
+        self.assertIsNone(rates["D8"].value)
+        self.assertEqual(rates["D8"].border.bottom.style, "thin")
 
     def test_export_success_returns_excel_with_four_sheets(self):
         resp = self._export(self.student.id)

@@ -51,6 +51,8 @@ class Score(models.Model):
         verbose_name="科目"
     )
     score_value = models.DecimalField(
+        null=True,
+        blank=True,
         max_digits=6,
         decimal_places=2,
         verbose_name="分數"
@@ -95,7 +97,7 @@ class Score(models.Model):
                 raise ValidationError("分数必须为数字")
         
         # 如果有exam_subject关联，验证分数不超过满分
-        if self.exam_subject and self.score_value > self.exam_subject.max_score:
+        if self.exam_subject and self.score_value is not None and self.score_value > self.exam_subject.max_score:
             raise ValidationError(
                 f"分数 {self.score_value} 超过了 {self.exam_subject.subject_name} 的满分 {self.exam_subject.max_score}"
             )
@@ -133,6 +135,8 @@ class Score(models.Model):
         获取分数百分比
         """
         max_score = self.get_max_score()
+        if self.score_value is None:
+            return None
         if max_score > 0:
             return (float(self.score_value) / float(max_score)) * 100
         return 0
@@ -142,6 +146,8 @@ class Score(models.Model):
         根据百分比获取等级（优秀、良好、及格、不及格）
         """
         percentage = self.get_score_percentage()
+        if percentage is None:
+            return '缺考'
         if percentage >= 85:
             return "优秀"
         elif percentage >= 70:

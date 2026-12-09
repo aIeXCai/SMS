@@ -51,7 +51,7 @@ class JWTAuthenticationMiddleware:
             
             token_to_use = token_from_url or token_from_cookie
             
-            if token_to_use:
+            if token_to_use and not request.META.get('HTTP_AUTHORIZATION'):
                 # 手动构造Authorization头
                 request.META['HTTP_AUTHORIZATION'] = f'Bearer {token_to_use}'
             
@@ -61,8 +61,8 @@ class JWTAuthenticationMiddleware:
             if auth_result:
                 user, token = auth_result
                 
-                # 关键修改：如果 JWT 用户与当前 Session 用户不一致，强制更新 Session
-                if request.user != user:
+                # JWT API requests do not need to write a Django session.
+                if not request.path_info.startswith('/api/') and request.user != user:
                     # 指定 backend 以便 login 函数能正常工作
                     user.backend = 'django.contrib.auth.backends.ModelBackend'
                     login(request, user)

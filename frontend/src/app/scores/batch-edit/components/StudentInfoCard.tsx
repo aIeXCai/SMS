@@ -1,85 +1,69 @@
+import { CalendarDays, ClipboardList, GraduationCap, Hash, User } from "lucide-react";
 import type { EditDetail } from "../types";
 
 interface Props {
   detail: EditDetail;
 }
 
+const rowClass =
+  "flex items-center gap-2.5 rounded-[10px] border border-[var(--ui-line)] bg-[#fbfdfc] px-3 py-2";
+
+function InfoIcon({ icon: Icon }: { icon: typeof User }) {
+  return (
+    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-[var(--ui-brand-soft)] text-[var(--ui-brand)]">
+      <Icon size={15} strokeWidth={2.1} aria-hidden />
+    </span>
+  );
+}
+
 export default function StudentInfoCard({ detail }: Props) {
   return (
-    <div className="student-info-card animate-in">
-      <h5 className="student-info-header">
-        <i className="fas fa-user-graduate mr-2"></i>学生信息
-      </h5>
-      <div className="student-info-body">
-        <div className="flex flex-wrap">
-          <div className="w-full md:w-1/2">
-            <div className="info-item">
-              <div className="info-icon"><i className="fas fa-user"></i></div>
-              <div><strong>学生姓名：</strong>{detail.student.name}</div>
-            </div>
-            <div className="info-item">
-              <div className="info-icon"><i className="fas fa-id-card"></i></div>
-              <div><strong>学号：</strong>{detail.student.student_id}</div>
-            </div>
-          </div>
-          <div className="w-full md:w-1/2">
-            <div className="info-item">
-              <div className="info-icon"><i className="fas fa-graduation-cap"></i></div>
-              <div>
-                <strong>年级班级：</strong>
-                {detail.student.grade_level_display || "未设置"} {detail.student.class_name || "未分班"}
-              </div>
-            </div>
-            <div className="info-item">
-              <div className="info-icon"><i className="fas fa-clipboard-list"></i></div>
-              <div><strong>考试：</strong>{detail.exam.name} ({detail.exam.academic_year})</div>
+    <section className="ui-panel">
+      <div className="ui-panel__head">
+        <h2 className="ui-panel__title">
+          <User size={16} strokeWidth={2.2} aria-hidden />
+          学生信息
+        </h2>
+      </div>
+      <div className="ui-panel__body">
+        <div className="grid gap-2.5 md:grid-cols-2">
+          <div className={rowClass}>
+            <InfoIcon icon={User} />
+            <div className="text-[0.83rem] text-[var(--ui-ink-2)]">
+              <strong className="font-semibold text-[var(--ui-ink)]">学生姓名：</strong>
+              {detail.student.name}
             </div>
           </div>
-        </div>
-        <div className="info-item mt-2">
-          <div className="info-icon"><i className="fas fa-calendar-alt"></i></div>
-          <div><strong>考试日期：</strong>{detail.exam.date?.replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$1年$2月$3日")}</div>
+          <div className={rowClass}>
+            <InfoIcon icon={Hash} />
+            <div className="text-[0.83rem] text-[var(--ui-ink-2)]">
+              <strong className="font-semibold text-[var(--ui-ink)]">学号：</strong>
+              {detail.student.student_id}
+            </div>
+          </div>
+          <div className={rowClass}>
+            <InfoIcon icon={GraduationCap} />
+            <div className="text-[0.83rem] text-[var(--ui-ink-2)]">
+              <strong className="font-semibold text-[var(--ui-ink)]">年级班级：</strong>
+              {detail.student.grade_level_display || "未设置"} {detail.student.class_name || "未分班"}
+            </div>
+          </div>
+          <div className={rowClass}>
+            <InfoIcon icon={ClipboardList} />
+            <div className="text-[0.83rem] text-[var(--ui-ink-2)]">
+              <strong className="font-semibold text-[var(--ui-ink)]">考试：</strong>
+              {detail.exam.name}（{detail.exam.academic_year}）
+            </div>
+          </div>
+          <div className={`${rowClass} md:col-span-2`}>
+            <InfoIcon icon={CalendarDays} />
+            <div className="text-[0.83rem] text-[var(--ui-ink-2)]">
+              <strong className="font-semibold text-[var(--ui-ink)]">考试日期：</strong>
+              {detail.exam.date?.replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$1年$2月$3日")}
+            </div>
+          </div>
         </div>
       </div>
-      <style jsx global>{`
-        .student-info-card {
-          background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
-          border: none;
-          border-radius: 15px;
-          box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
-          margin-bottom: 2rem;
-          overflow: hidden;
-        }
-        .student-info-header {
-          background: linear-gradient(135deg, #28a745 0%, #20c997 100%);
-          color: white;
-          padding: 1rem 1.5rem;
-          margin: 0;
-        }
-        .student-info-body {
-          padding: 1.5rem;
-        }
-        .info-item {
-          display: flex;
-          align-items: center;
-          margin-bottom: 0.8rem;
-          padding: 0.5rem;
-          background: rgba(255, 255, 255, 0.7);
-          border-radius: 8px;
-        }
-        .info-icon {
-          width: 40px;
-          height: 40px;
-          background: linear-gradient(135deg, #007bff, #0056b3);
-          border-radius: 50%;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          color: white;
-          margin-right: 1rem;
-          font-size: 0.9rem;
-        }
-      `}</style>
-    </div>
+    </section>
   );
 }

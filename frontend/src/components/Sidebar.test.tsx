@@ -81,6 +81,12 @@ describe("Sidebar component", () => {
       expect(screen.getByText("考试管理")).toBeInTheDocument();
     });
 
+    it("places 教学设置 at the end of admin navigation", () => {
+      const { container } = renderSidebar();
+      const links = container.querySelectorAll("nav a");
+      expect(links[links.length - 1]).toHaveTextContent("教学设置");
+    });
+
     it('renders 成绩管理 submenu with 成绩查询 and 成绩分析 children', () => {
       renderSidebar();
       // The top-level label "成绩管理" appears both as a nav-link text and could be ambiguous

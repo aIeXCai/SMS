@@ -4,6 +4,7 @@ import openpyxl
 from django.core.paginator import Paginator
 from django.db import models
 from django.http import HttpResponse
+from django.utils.http import content_disposition_header
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
@@ -18,8 +19,8 @@ from ..models.student import (
     Class,
     STATUS_CHOICES,
     CLASS_NAME_CHOICES,
-    COHORT_CHOICES,
 )
+from ..models.teaching import SchoolGrade, SchoolYear
 from ..serializers import ScoreSerializer
 from ..services import (
     execute_target_student_rule,
@@ -33,7 +34,9 @@ from ..services import (
     ScoreImportServiceError,
 )
 from ..services.score_access_service import ScoreAccessService
+from ..services.personal_workbook import build_personal_workbook
 from ..services.student_analysis_export import StudentAnalysisExportService
+from ..services.teaching_choices import teaching_choices
 from ..tasks import update_all_rankings_async
 
 class ScoreViewSet(viewsets.ModelViewSet):
@@ -140,7 +143,7 @@ class ScoreViewSet(viewsets.ModelViewSet):
 
     def _build_student_analysis_export_payload(self, request):
         """组装个人分析导出 payload，复用 student_analysis_data 同口径数据。"""
-        analysis_response = self.student_analysis_data(request)
+        analysis_response = self.student_analysis_data(request, use_stored_legacy_ranks=True)
         if analysis_response.status_code >= 500:
             return None, Response({'success': False, 'error': '服务异常，请稍后重试'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         if analysis_response.status_code >= 400:
@@ -167,6 +170,12 @@ class ScoreViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['get'], url_path='student-analysis-report-export')
     def student_analysis_report_export(self, request):
         """导出个人成绩分析报告（Excel）。"""
+        mode = request.query_params.get('mode')
+        if mode not in (None, 'current', 'history'):
+            return Response({'error': '不支持的导出类型。'}, status=status.HTTP_400_BAD_REQUEST)
+        if mode:
+            return self._export_personal_workbook(request, mode)
+
         payload, error_response = self._build_student_analysis_export_payload(request)
         if error_response is not None:
             return error_response
@@ -189,45 +198,39 @@ class ScoreViewSet(viewsets.ModelViewSet):
         except Exception:
             return Response({'success': False, 'error': '服务异常，请稍后重试'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    def _export_personal_workbook(self, request, mode):
+        try:
+            threshold = int(request.query_params.get('threshold', '10'))
+            if not 1 <= threshold <= 100:
+                raise ValueError
+        except ValueError:
+            return Response({'error': '阈值必须是 1 到 100 的整数。'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            data = ScoreAnalysisService.build_student_analysis_data(
+                request.query_params.get('student_id'), '', None, ScoreAccessService.scoped_class_ids(request.user))
+            workbook = build_personal_workbook(data, mode, request.query_params.get('selected_exam_id'),
+                                               request.query_params.get('compare_exam_id'), threshold)
+        except ScoreAnalysisServiceError as exc:
+            if exc.message == '未找到指定的考试':
+                return Response({'error': '该学生暂无可导出分析数据'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'error': exc.message}, status=exc.status_code)
+        except ValueError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        student = data['student_info']['name']
+        filename = f'{student}-{"本次考试" if mode == "current" else "历次考试"}.xlsx'
+        response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        response['Content-Disposition'] = content_disposition_header(True, filename)
+        workbook.save(response)
+        return response
+
     @action(detail=False, methods=['get'], url_path='options')
     def options(self, request):
         grade_level_filter = request.query_params.get('grade_level')
-        scoped_scores = self._filter_scores(request)
-        scoped_students = ScoreAccessService.scope_students(
-            request.user,
-            Student.objects.select_related('current_class').all(),
-        )
-
         exams = ScoreAccessService.scope_exams_for_entry(request.user, Exam.objects.all())
         if grade_level_filter:
             exams = exams.filter(grade_level=grade_level_filter)
-        exams = exams.order_by('-academic_year', '-date', 'name')[:100]
-
-        all_exams_qs = ScoreAccessService.scope_exams_for_entry(request.user, Exam.objects.all())
-        if grade_level_filter:
-            all_exams_qs = all_exams_qs.filter(grade_level=grade_level_filter)
-        academic_year_values = sorted(
-            {
-                value
-                for value in all_exams_qs.exclude(academic_year__isnull=True)
-                .exclude(academic_year='')
-                .values_list('academic_year', flat=True)
-                if value
-            },
-            reverse=True,
-        )
-
-        grade_level_values = list(
-            scoped_students.exclude(cohort__isnull=True)
-            .exclude(cohort='')
-            .values_list('cohort', flat=True)
-            .distinct()
-        )
-        allowed_grade_levels = [
-            {'value': value, 'label': label}
-            for value, label in COHORT_CHOICES
-            if value in grade_level_values
-        ]
+        exams = exams.only('id', 'academic_year', 'name').order_by('-academic_year', '-date', 'name')[:100]
 
         class_queryset = ScoreAccessService.scope_classes(request.user, Class.objects.all())
         if grade_level_filter:
@@ -240,6 +243,7 @@ class ScoreViewSet(viewsets.ModelViewSet):
         )
 
         return Response({
+            **teaching_choices(request.user),
             'exams': [
                 {
                     'value': str(exam.pk),
@@ -247,14 +251,12 @@ class ScoreViewSet(viewsets.ModelViewSet):
                 }
                 for exam in exams
             ],
-            'grade_levels': allowed_grade_levels,
             'class_name_choices': [
                 {'value': value, 'label': label}
                 for value, label in CLASS_NAME_CHOICES
                 if value in class_name_values
             ],
             'subjects': [{'value': value, 'label': label} for value, label in SCORE_SUBJECT_CHOICES],
-            'academic_years': [{'value': value, 'label': value} for value in academic_year_values],
             'sort_by_options': [
                 {'value': '', 'label': '--- 默认排序 ---'},
                 {'value': 'total_score_desc', 'label': '总分降序'},
@@ -298,51 +300,125 @@ class ScoreViewSet(viewsets.ModelViewSet):
         })
 
     @action(detail=False, methods=['get'], url_path='student-analysis-data')
-    def student_analysis_data(self, request):
+    def student_analysis_data(self, request, *, use_stored_legacy_ranks=False):
         """获取学生个人成绩分析数据（前后端分离 API 版本）"""
         student_id = request.query_params.get('student_id')
         exam_ids = request.query_params.get('exam_ids', '')
         exam_id = request.query_params.get('exam_id')
 
-        # Subject teacher: verify student belongs to their teaching classes
-        user = request.user
-        if getattr(user, 'role', None) == 'subject_teacher':
-            accessible_students = ScoreAccessService.scope_students(user, Student.objects.all())
-            if not accessible_students.filter(pk=student_id).exists():
-                return Response(
-                    {'success': False, 'error': '无权限访问该学生的分析数据'},
-                    status=status.HTTP_403_FORBIDDEN,
-                )
-
         try:
-            analysis_data = ScoreAnalysisService.build_student_analysis_data(student_id, exam_ids, exam_id)
+            analysis_data = ScoreAnalysisService.build_student_analysis_data(
+                student_id, exam_ids, exam_id, ScoreAccessService.scoped_class_ids(request.user),
+                use_stored_legacy_ranks=use_stored_legacy_ranks)
             return Response({'success': True, 'data': analysis_data})
         except ScoreAnalysisServiceError as exc:
             return Response({'success': False, 'error': exc.message}, status=exc.status_code)
         except Exception as exc:
             return Response({'success': False, 'error': f'服务器错误: {str(exc)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @staticmethod
+    def _configured_analysis_classes(user):
+        return ScoreAccessService.scope_classes(user, Class.objects.filter(active=True))
+
+    @action(detail=False, methods=['get'], url_path='class-analysis-options')
+    def class_analysis_options(self, request):
+        years = [f'{start}-{start + 1}' for start in SchoolYear.objects.values_list('start_year', flat=True)]
+        classrooms = list(self._configured_analysis_classes(request.user)
+                          .values('id', 'cohort', 'class_name'))
+        class_cohorts = {room['cohort'] for room in classrooms}
+        scoped = not ScoreAccessService._is_unrestricted(request.user)
+        grades = [
+            {'academic_year': f'{start}-{start + 1}', 'cohort': cohort, 'grade_level': grade}
+            for start, cohort, grade in SchoolGrade.objects.values_list('school_year__start_year', 'cohort', 'grade_level')
+            if not scoped or cohort in class_cohorts
+        ]
+        configured = {(grade['academic_year'], grade['cohort']) for grade in grades}
+        active_ids = {room['id'] for room in classrooms}
+        exams = []
+        for exam in Exam.objects.filter(academic_year__in=years, grade_level__in={cohort for _, cohort in configured}):
+            if (exam.academic_year, exam.grade_level) not in configured:
+                continue
+            class_ids = None if exam.participant_snapshot is None else sorted({
+                row['class_id'] for row in exam.participant_snapshot if row['class_id'] in active_ids
+            })
+            if scoped and class_ids == []:
+                continue
+            exams.append({'id': exam.pk, 'name': exam.name, 'date': exam.date, 'academic_year': exam.academic_year,
+                          'grade_level': exam.grade_level, 'class_ids': class_ids})
+        return Response({
+            'academic_years': years, 'grades': grades, 'exams': exams,
+            'classes': [room for room in classrooms if room['cohort'] in {grade['cohort'] for grade in grades}],
+        })
+
     @action(detail=False, methods=['get'], url_path='class-analysis-single')
     def class_analysis_single(self, request):
         """获取单班级成绩分析数据（前后端分离 API 版本）"""
         exam_id = request.query_params.get('exam')
-        grade_level = request.query_params.get('grade_level')
-        academic_year = request.query_params.get('academic_year', '')
         class_name_param = request.query_params.get('class_name')
         selected_classes = request.query_params.getlist('selected_classes')
-        try:
-            data = ScoreAnalysisService.build_class_analysis_single(
-                exam_id,
-                grade_level,
-                academic_year,
-                class_name_param,
-                selected_classes,
-            )
-            return Response({'success': True, 'data': data})
-        except ScoreAnalysisServiceError as exc:
-            return Response({'success': False, 'error': exc.message}, status=exc.status_code)
-        except Exception as exc:
-            return Response({'success': False, 'error': f'服务器错误: {str(exc)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        from ..services.class_snapshot import class_report
+
+        class_ids = selected_classes or [class_name_param]
+        if len(class_ids) != 1 or not all(str(value).isascii() and str(value).isdigit() and len(str(value)) <= 18
+                                           for value in [class_ids[0], exam_id]):
+            return Response({'message': '请选择考试和一个班级。'}, status=400)
+        classroom = ScoreAccessService.scope_classes(request.user, Class.objects.all()).filter(pk=class_ids[0]).first()
+        if classroom is None:
+            return Response({'message': '班级不存在或无权查看。'}, status=404)
+        exam = Exam.objects.filter(pk=exam_id, grade_level=classroom.cohort).first()
+        if exam is None:
+            return Response({'message': '考试与所选班级届别不一致。'}, status=404)
+        if exam.participant_snapshot is not None and not exam.participant_ids({classroom.pk}):
+            return Response({'message': '该班级不在本次考试的应考名单中。'}, status=404)
+        return Response({'success': True, 'data': class_report(exam, classroom)})
+
+    @action(detail=False, methods=['get'], url_path='class-analysis-comparison')
+    def class_analysis_comparison(self, request):
+        from ..services.comparison_report import comparison_report
+
+        exam_id = request.query_params.get('exam', '')
+        mode = request.query_params.get('mode')
+        selected = request.query_params.getlist('selected_classes')
+        if mode not in ('multi', 'grade') or len(selected) > 100 or not all(
+            value.isascii() and value.isdigit() and len(value) <= 18 for value in [exam_id, *selected]
+        ):
+            return Response({'message': '请选择有效的考试和班级。'}, status=400)
+        exam = Exam.objects.filter(pk=exam_id).first()
+        if exam is None:
+            return Response({'message': '考试不存在。'}, status=404)
+        allowed_ids = ScoreAccessService.scoped_class_ids(request.user)
+        if allowed_ids is not None and not Class.objects.filter(cohort=exam.grade_level, pk__in=allowed_ids).exists():
+            return Response({'message': '考试不存在或无权查看。'}, status=404)
+        selected_ids = set(map(int, selected)) if mode == 'multi' and selected else None
+        if selected_ids is not None and (allowed_ids is not None and selected_ids - set(allowed_ids) or
+                Class.objects.filter(cohort=exam.grade_level, pk__in=selected_ids).count() != len(selected_ids)):
+            return Response({'message': '所选班级不存在或无权查看。'}, status=404)
+        return Response({'data': comparison_report(exam, allowed_ids, selected_ids if mode == 'multi' else None)})
+
+    @action(detail=False, methods=['get'], url_path='trend-analysis-options')
+    def trend_analysis_options(self, request):
+        from ..services.trend_report import trend_options
+
+        return Response(trend_options(ScoreAccessService.scoped_class_ids(request.user)))
+
+    @action(detail=False, methods=['get'], url_path='trend-analysis')
+    def trend_analysis(self, request):
+        from ..services.trend_report import trend_catalog, trend_report
+
+        cohort = request.query_params.get('cohort', '')
+        class_name = request.query_params.get('class_name', '')
+        start, end = (request.query_params.get(key, '') for key in ('start', 'end'))
+        if not cohort or len(cohort) > 20 or not all(x.isascii() and x.isdigit() and len(x) <= 18 for x in (start, end)):
+            return Response({'message': '请选择有效的年级和起止考试。'}, status=400)
+        catalog, rooms = trend_catalog(ScoreAccessService.scoped_class_ids(request.user), cohort)
+        entries = catalog.get(cohort, [])
+        indexes = {str(exam.pk): idx for idx, (exam, _) in enumerate(entries)}
+        if start not in indexes or end not in indexes or (class_name and not any(class_name in names for _, names in entries)):
+            return Response({'message': '所选考试或历史班级不存在，或不在可查看范围内。'}, status=404)
+        lower, upper = indexes[start], indexes[end]
+        if lower > upper:
+            return Response({'message': '结束考试须晚于或等于起始考试。'}, status=400)
+        return Response(trend_report([exam for exam, _ in entries[lower:upper + 1]], rooms, class_name))
 
     @action(detail=False, methods=['get'], url_path='class-analysis-multi')
     def class_analysis_multi(self, request):
@@ -359,6 +435,7 @@ class ScoreViewSet(viewsets.ModelViewSet):
                 academic_year,
                 class_name_param,
                 selected_classes_param,
+                allowed_class_ids=ScoreAccessService.scoped_class_ids(request.user),
             )
             return Response({'success': True, 'data': data})
         except ScoreAnalysisServiceError as exc:
@@ -372,8 +449,23 @@ class ScoreViewSet(viewsets.ModelViewSet):
         exam_id = request.query_params.get('exam')
         grade_level = request.query_params.get('grade_level')
         academic_year = request.query_params.get('academic_year', '')
+        allowed_class_ids = ScoreAccessService.scoped_class_ids(request.user)
+        if request.query_params.get('class_selection') == 'all':
+            exam = Exam.objects.filter(pk=exam_id, grade_level=grade_level, academic_year=academic_year).first() if (
+                exam_id and exam_id.isascii() and exam_id.isdigit() and len(exam_id) <= 18
+            ) else None
+            if exam is None or not SchoolGrade.objects.filter(
+                school_year__start_year=academic_year.partition('-')[0], cohort=grade_level
+            ).exists():
+                return Response({'error': '所选学年、年级与考试不匹配。'}, status=400)
+            classes = self._configured_analysis_classes(request.user).filter(cohort=grade_level)
+            if exam.participant_snapshot is not None:
+                classes = classes.filter(pk__in={row['class_id'] for row in exam.participant_snapshot})
+            allowed_class_ids = list(classes.values_list('pk', flat=True))
         try:
-            data = ScoreAnalysisService.build_class_analysis_grade(exam_id, grade_level, academic_year)
+            data = ScoreAnalysisService.build_class_analysis_grade(
+                exam_id, grade_level, academic_year, allowed_class_ids=allowed_class_ids
+            )
             return Response({'success': True, 'data': data})
         except ScoreAnalysisServiceError as exc:
             return Response({'success': False, 'error': exc.message}, status=exc.status_code)
@@ -422,9 +514,10 @@ class ScoreViewSet(viewsets.ModelViewSet):
             return Response({'success': False, 'message': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
     def list(self, request, *args, **kwargs):
-        rows = self._aggregate_rows(self._filter_scores(request))
-        rows = self._sort_rows(rows, request)
-        all_subjects = ScoreQueryService.resolve_subjects(rows, request.query_params.get('dynamic_subjects'))
+        scores = self._filter_scores(request)
+        groups = ScoreQueryService.page_groups(scores, request)
+        rows = groups if groups is not None else self._sort_rows(self._aggregate_rows(scores), request)
+        all_subjects = ScoreQueryService.resolve_query_subjects(scores, request.query_params.get('dynamic_subjects'))
 
         page = request.query_params.get('page', '1')
         page_size = request.query_params.get('page_size', '100')
@@ -448,7 +541,7 @@ class ScoreViewSet(viewsets.ModelViewSet):
             'start_index': page_obj.start_index() if paginator.count else 0,
             'end_index': page_obj.end_index() if paginator.count else 0,
             'page_size': page_size,
-            'results': list(page_obj),
+            'results': ScoreQueryService.aggregate_page(scores, list(page_obj)) if groups is not None else list(page_obj),
             'all_subjects': all_subjects,
         })
 

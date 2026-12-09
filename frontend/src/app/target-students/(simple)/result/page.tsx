@@ -2,6 +2,8 @@
 
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { ArrowLeft, Target } from "lucide-react";
+import PageHeader from "@/components/ui/PageHeader";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
@@ -145,24 +147,15 @@ function TargetStudentsResultContent() {
   if (!user) return null;
 
   return (
-    <div>
-      <div className="page-header">
-        <div className="w-full px-4 mx-auto max-w-[1400px]">
-          <div className="flex flex-wrap items-center">
-            <div className="flex-1">
-              <h1><i className="fas fa-bullseye mr-3"></i>目标生筛选结果</h1>
-              <p className="mb-0 opacity-75">查看筛选结果或调整条件继续查询</p>
-            </div>
-            <div className="flex-shrink-0 text-right">
-              <Link href="/target-students" className="secondary-action">
-                <i className="fas fa-arrow-left mr-2"></i>返回筛选
-              </Link>
-            </div>
-          </div>
-        </div>
-      </div>
+    <div className="ui-page">
+      <PageHeader
+        title="目标生筛选结果"
+        description="查看筛选结果或调整条件继续查询"
+        icon={Target}
+        actions={[{ label: "返回筛选", href: "/target-students", icon: ArrowLeft }]}
+      />
 
-      <div className="w-full px-4 mx-auto max-w-[1400px]">
+      <div className="w-full">
         <ResultMessages messages={messages} onDismiss={(id) => setMessages((p) => p.filter((m) => m.id !== id))} />
         <ResultFilterBar
           form={form} gradeOptions={gradeOptions} examOptions={examOptions}

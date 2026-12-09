@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import ScoreFilterBar from "./ScoreFilterBar";
-import type { Filters, ScoreOptions, Option } from "../types";
+import type { ScoreOptions } from "../types";
 import { EMPTY_FILTERS } from "../types";
 
 const mockOptions: ScoreOptions = {
@@ -26,7 +26,6 @@ describe("ScoreFilterBar", () => {
         gradeDropdownOpen={false} examDropdownOpen={false} classDropdownOpen={false}
         onGradeDropdownToggle={noop} onExamDropdownToggle={noop} onClassDropdownToggle={noop}
         onGradeSelect={noop} onExamSelect={noop} onClassSelect={noop}
-        onStudentIdChange={noop} onStudentNameChange={noop}
         onFilter={noop} onReset={noop}
       />
     );
@@ -44,7 +43,6 @@ describe("ScoreFilterBar", () => {
         gradeDropdownOpen={false} examDropdownOpen={false} classDropdownOpen={false}
         onGradeDropdownToggle={noop} onExamDropdownToggle={noop} onClassDropdownToggle={noop}
         onGradeSelect={noop} onExamSelect={noop} onClassSelect={noop}
-        onStudentIdChange={noop} onStudentNameChange={noop}
         onFilter={noop} onReset={noop}
       />
     );
@@ -66,7 +64,6 @@ describe("ScoreFilterBar", () => {
         gradeDropdownOpen={false} examDropdownOpen={false} classDropdownOpen={false}
         onGradeDropdownToggle={noop} onExamDropdownToggle={noop} onClassDropdownToggle={noop}
         onGradeSelect={noop} onExamSelect={noop} onClassSelect={noop}
-        onStudentIdChange={noop} onStudentNameChange={noop}
         onFilter={noop} onReset={noop}
       />
     );
@@ -85,7 +82,6 @@ describe("ScoreFilterBar", () => {
         gradeDropdownOpen={false} examDropdownOpen={false} classDropdownOpen={false}
         onGradeDropdownToggle={noop} onExamDropdownToggle={noop} onClassDropdownToggle={noop}
         onGradeSelect={noop} onExamSelect={noop} onClassSelect={noop}
-        onStudentIdChange={noop} onStudentNameChange={noop}
         onFilter={onFilter} onReset={onReset}
       />
     );
@@ -95,7 +91,7 @@ describe("ScoreFilterBar", () => {
     expect(onReset).toHaveBeenCalledTimes(1);
   });
 
-  it("shows chevron-down when collapsed, chevron-up when expanded", () => {
+  it("reflects collapsed state on the toggle indicator", () => {
     const { rerender, container } = render(
       <ScoreFilterBar
         filters={EMPTY_FILTERS} options={mockOptions} gradeClasses={[]}
@@ -103,11 +99,12 @@ describe("ScoreFilterBar", () => {
         gradeDropdownOpen={false} examDropdownOpen={false} classDropdownOpen={false}
         onGradeDropdownToggle={noop} onExamDropdownToggle={noop} onClassDropdownToggle={noop}
         onGradeSelect={noop} onExamSelect={noop} onClassSelect={noop}
-        onStudentIdChange={noop} onStudentNameChange={noop}
         onFilter={noop} onReset={noop}
       />
     );
-    expect(container.querySelector(".fa-chevron-down")).toBeInTheDocument();
+    // 收起时不旋转（箭头朝下），展开时旋转 180°（箭头朝上）
+    expect(container.querySelector(".app-filter-chevron")).toHaveStyle({ transform: "none" });
+    expect(container.querySelector('[role="button"]')).toHaveAttribute("aria-expanded", "false");
 
     rerender(
       <ScoreFilterBar
@@ -116,10 +113,10 @@ describe("ScoreFilterBar", () => {
         gradeDropdownOpen={false} examDropdownOpen={false} classDropdownOpen={false}
         onGradeDropdownToggle={noop} onExamDropdownToggle={noop} onClassDropdownToggle={noop}
         onGradeSelect={noop} onExamSelect={noop} onClassSelect={noop}
-        onStudentIdChange={noop} onStudentNameChange={noop}
         onFilter={noop} onReset={noop}
       />
     );
-    expect(container.querySelector(".fa-chevron-up")).toBeInTheDocument();
+    expect(container.querySelector(".app-filter-chevron")).toHaveStyle({ transform: "rotate(180deg)" });
+    expect(container.querySelector('[role="button"]')).toHaveAttribute("aria-expanded", "true");
   });
 });

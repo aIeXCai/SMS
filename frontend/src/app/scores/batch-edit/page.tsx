@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ArrowLeft, Pencil } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
 import { canWriteScores } from "@/lib/permissions";
 
 import type { SubjectOption, EditDetail, ResultModalState } from "./types";
 import { EMPTY_RESULT_MODAL } from "./types";
-import PageHeader from "./components/PageHeader";
+import PageHeader from "@/components/ui/PageHeader";
 import HelpAlert from "./components/HelpAlert";
 import StudentInfoCard from "./components/StudentInfoCard";
 import ScoreForm from "./components/ScoreForm";
@@ -88,7 +89,7 @@ export default function ScoreBatchEditPage() {
     }
     for (const s of detail.subjects) {
       const raw = (scores[s.value] || "").trim();
-      if (!raw) continue;
+      if (!raw || ["缺考", "ab", "absent"].includes(raw.toLowerCase())) continue;
       const n = Number(raw);
       const max = Number(detail.subject_max_scores?.[s.value] ?? 100);
       if (Number.isNaN(n) || n < 0 || n > max) return `${s.label}的分数必须在0-${max}分之间，请检查后重试。`;
@@ -135,11 +136,17 @@ export default function ScoreBatchEditPage() {
 
   // ── Render ──
   return (
-    <div>
-      <PageHeader />
-      <div className="w-full px-4 mx-auto max-w-[1400px]">
+    <div className="ui-page">
+      <PageHeader icon={Pencil} title="成绩编辑"
+        breadcrumb={[{ label: "成绩管理", href: "/scores" }, { label: "编辑成绩" }]}
+        actions={[{ label: "返回列表", href: "/scores", icon: ArrowLeft }]} />
+      <div>
         <HelpAlert />
-        {errorMessage && <div className="bg-red-50 border border-red-200 text-red-800 p-4 rounded mb-4">{errorMessage}</div>}
+        {errorMessage && (
+          <div className="mb-4 rounded-xl border border-[#f3cfcf] bg-[#fdf4f4] px-4 py-3 text-[0.83rem] text-[#a12f2f]">
+            {errorMessage}
+          </div>
+        )}
         {detail && (
           <>
             <StudentInfoCard detail={detail} />

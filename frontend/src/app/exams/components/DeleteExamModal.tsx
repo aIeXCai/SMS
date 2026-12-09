@@ -1,38 +1,77 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+import { AlertTriangle, Trash2, X } from "lucide-react";
+
 interface Props {
-  examName: string;
+  examNames: string[];
   onCancel: () => void;
-  onConfirm: () => void;
+  onConfirm: () => Promise<void>;
 }
 
-export default function DeleteExamModal({ examName, onCancel, onConfirm }: Props) {
+export default function DeleteExamModal({ examNames, onCancel, onConfirm }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const [isFinal, setIsFinal] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
+
+  useEffect(() => {
+    cancel.current?.focus();
+  }, [isFinal]);
+
+  async function confirm() {
+    if (pending) return;
+    if (!isFinal) {
+      setIsFinal(true);
+      return;
+    }
+    setPending(true);
+    setError("");
+    try {
+      await onConfirm();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "删除失败，请重试。");
+    } finally {
+      setPending(false);
+    }
+  }
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ backgroundColor: "rgba(0,0,0,0.5)" }}>
-      <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full mx-4 overflow-hidden">
-        <div className="flex items-center justify-between bg-red-600 text-white px-6 py-4" style={{ borderRadius: '15px 15px 0 0' }}>
-          <h5 className="font-bold mb-0">
-            <i className="fas fa-exclamation-triangle mr-2"></i>确认删除考试
-          </h5>
-          <button type="button" aria-label="关闭" className="bg-transparent border-none text-white opacity-70 hover:opacity-100 text-xl cursor-pointer" onClick={onCancel}>&times;</button>
-        </div>
-        <div className="p-6">
-          <div className="bg-red-50 border border-red-200 text-red-800 p-4 rounded flex mb-0">
-            <i className="fas fa-exclamation-triangle text-2xl mr-3 mt-1"></i>
-            <div>
-              <h6 className="font-bold mb-2">危险操作警告</h6>
-              <p className="mb-2">确定要删除考试 <strong>&quot;{examName}&quot;</strong> 吗？</p>
-              <small className="opacity-75">此操作将同时删除该考试的所有成绩记录，且不可撤销！</small>
-            </div>
-          </div>
-        </div>
-        <div className="bg-gray-50 px-6 py-4 flex justify-end gap-3" style={{ borderRadius: '0 0 15px 15px' }}>
-          <button type="button" className="bg-white border border-gray-300 px-4 py-2 rounded shadow-sm hover:bg-gray-50 transition-colors" onClick={onCancel}>取消</button>
-          <button type="button" className="bg-red-600 text-white px-4 py-2 rounded shadow-sm hover:bg-red-700 transition-colors" onClick={onConfirm}>
-            <i className="fas fa-trash mr-2"></i>确认删除
-          </button>
-        </div>
+    <dialog ref={dialog} aria-labelledby="delete-exam-title" aria-describedby="delete-exam-description"
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%_-_2rem)] max-w-md overflow-auto rounded-lg bg-white p-0 text-gray-900 shadow-xl backdrop:bg-black/55"
+      onCancel={(event) => { event.preventDefault(); if (!pending) onCancel(); }}>
+      <div className="flex items-start justify-between gap-3 border-b border-red-100 bg-red-50 px-5 py-4 text-red-900">
+        <h2 id="delete-exam-title" className="flex items-center gap-2 text-base font-semibold">
+          <AlertTriangle size={18} aria-hidden="true" />
+          {isFinal ? "再次确认删除考试" : "确认删除考试"}
+        </h2>
+        <button type="button" aria-label="关闭" onClick={onCancel} disabled={pending}><X size={20} aria-hidden="true" /></button>
       </div>
-    </div>
+      <div className="space-y-3 px-5 py-4">
+        <p id="delete-exam-description" className="text-sm">
+          {isFinal ? "删除后，以下考试及其所有成绩将无法恢复。" : `你选中了 ${examNames.length} 场考试。删除考试会同时删除关联成绩。`}
+        </p>
+        <ul className="max-h-40 list-disc space-y-1 overflow-auto rounded-md bg-gray-50 py-2 pl-7 pr-3 text-sm">
+          {examNames.map((name, index) => <li className="break-words" key={index}>{name}</li>)}
+        </ul>
+        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      </div>
+      <div className="flex flex-wrap justify-end gap-2 border-t border-gray-200 p-4">
+        <button ref={cancel} type="button" onClick={onCancel} disabled={pending}
+          className="rounded-md border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50 disabled:opacity-50">取消</button>
+        <button type="button" onClick={() => void confirm()} disabled={pending}
+          className="inline-flex items-center gap-2 rounded-md bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-50">
+          {isFinal && <Trash2 size={15} aria-hidden="true" />}
+          {pending ? "正在删除…" : isFinal ? "永久删除考试及成绩" : "继续"}
+        </button>
+      </div>
+    </dialog>
   );
 }

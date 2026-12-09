@@ -1,0 +1,20 @@
+.searchInput:global(.ui-input) {
+  padding-inline-start: 36px;
+}
+
+.toolbar:global(.ui-toolbar) {
+  column-gap: 12px;
+  row-gap: 8px;
+}
+
+.heading:global(.ui-toolbar__group),
+.selection:global(.ui-toolbar__group),
+.status:global(.ui-toolbar__group) {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+
+.status select {
+  width: 108px;
+  height: 32px;
+}

@@ -24,7 +24,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 import datetime
 import openpyxl
 
-from school_management.students_grades.models import Student, Class
+from school_management.students_grades.models import Class, Exam, Score, Student
 
 
 class StudentImportViewTests(TestCase):
@@ -44,9 +44,9 @@ class StudentImportViewTests(TestCase):
             role='admin'
         )
         self.client.force_login(self.user)
-        self.url = '/api/students/batch-import/'
+        self.url = '/api/students/batch-import'
 
-    def make_workbook_bytes(self, rows):
+    def make_workbook_bytes(self, rows, extra_headers=()):
         """Helper: create an in-memory Excel file (BytesIO) with the provided rows.
 
         - rows: iterable of row values matching the headers used by the import view.
@@ -60,7 +60,7 @@ class StudentImportViewTests(TestCase):
             "身份证号码", "学籍号", "家庭地址", "监护人姓名", "监护人联系电话",
             "入学日期 (YYYY-MM-DD)", "毕业日期 (YYYY-MM-DD, 毕业状态必填)",
         ]
-        ws.append(headers)
+        ws.append([*headers, *extra_headers])
         for row in rows:
             ws.append(row)
         buf = BytesIO()
@@ -157,9 +157,31 @@ class StudentImportViewTests(TestCase):
         student.refresh_from_db()
         self.assertEqual(student.name, '新名')
 
+    def test_import_matches_class_by_cohort_and_keeps_student_identity(self):
+        old_class = Class.objects.create(cohort='初中2023级', grade_level='初三', class_name='1班')
+        student = Student.objects.create(
+            student_id='C2024', name='原名', cohort='初中2024级', grade_level='初二'
+        )
+        exam = Exam.objects.create(
+            name='旧期中', academic_year='2025-2026', grade_level='初中2024级', date=datetime.date(2025, 11, 1)
+        )
+        score = Score.objects.create(student=student, exam=exam, subject='语文', score_value=95)
+        rows = [['C2024', '新名', None, None, '初三', '1班', '在读', *([None] * 7), '初中', 2024]]
+        workbook = self.make_workbook_bytes(rows, ['学段 (初中/高中)', '届别年份 (纯数字，如2026)'])
+        response = self.client.post(self.url, {'file': SimpleUploadedFile('students.xlsx', workbook.getvalue())})
+        self.assertEqual(response.json()['imported_count'], 1, response.json())
+        student.refresh_from_db()
+        self.assertEqual(student.cohort, '初中2024级')
+        self.assertEqual(student.current_class.cohort, '初中2024级')
+        self.assertEqual(student.current_class.grade_level, '初三')
+        self.assertNotEqual(student.current_class_id, old_class.pk)
+        score.refresh_from_db()
+        self.assertEqual(score.student_id, student.pk)
+        self.assertEqual(score.score_value, 95)
+
     def test_download_student_import_template_returns_excel_and_headers(self):
         """GET the download template endpoint and assert headers and first row content."""
-        url = '/api/students/download-template/'
+        url = '/api/students/download-template'
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
         # Check content-type and content-disposition
@@ -174,9 +196,10 @@ class StudentImportViewTests(TestCase):
 
         expected_headers = [
             "学号 (必填)", "姓名 (必填)", "性别 (男/女)", "出生日期 (YYYY-MM-DD)",
+            "学段 (初中/高中)", "届别年份 (纯数字，如2026)",
             "年级 (初一/初二/初三/高一/高二/高三)", "班级名称 (1班-20班)", "在校状态 (在读/转学/休学/复学/毕业)",
             "身份证号码", "学籍号", "家庭地址", "监护人姓名", "监护人联系电话",
-            "入学日期 (YYYY-MM-DD)", "毕业日期 (YYYY-MM-DD, 毕业状态必填)"
+            "入学日期 (YYYY-MM-DD)", "毕业日期 (YYYY-MM-DD)"
         ]
         self.assertEqual(headers, expected_headers)
 

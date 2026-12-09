@@ -1,10 +1,13 @@
 from rest_framework import serializers
+from django.db import transaction
 from .models.student import Student
 from .models.student import Class
 from .models.exam import Exam, ExamSubject, SUBJECT_CHOICES as EXAM_SUBJECT_CHOICES
 from .models.score import Score
+from .models.teaching import SchoolGrade, SchoolYear, TeachingSettings, TeachingSubject, default_exam_rules
 from .models.filter import SavedFilterRule, FilterResultSnapshot
 from .services.advanced_filter import AdvancedFilterService
+from .services.historical_exam import configure_historical_year, exam_year_start, historical_exam_plan
 
 
 class ClassSerializer(serializers.ModelSerializer):
@@ -93,7 +96,7 @@ class StudentSerializer(serializers.ModelSerializer):
 class ExamSubjectSerializer(serializers.ModelSerializer):
     class Meta:
         model = ExamSubject
-        fields = ['id', 'exam', 'subject_code', 'subject_name', 'max_score']
+        fields = ['id', 'exam', 'subject_code', 'subject_name', 'max_score', 'include_total']
 
 class ExamSubjectWriteSerializer(serializers.Serializer):
     subject_code = serializers.CharField(max_length=50)
@@ -102,10 +105,46 @@ class ExamSubjectWriteSerializer(serializers.Serializer):
 class ExamSerializer(serializers.ModelSerializer):
     exam_subjects = serializers.SerializerMethodField(read_only=True)
     subjects = ExamSubjectWriteSerializer(many=True, write_only=True, required=False)
+    academic_year = serializers.CharField(max_length=10, required=False, allow_null=True, allow_blank=True)
+    roster_source_grade_id = serializers.IntegerField(min_value=1, required=False, write_only=True)
 
     class Meta:
         model = Exam
-        fields = ['id', 'name', 'academic_year', 'date', 'grade_level', 'description', 'exam_subjects', 'subjects']
+        fields = ['id', 'name', 'academic_year', 'date', 'grade_level', 'description', 'exam_subjects', 'subjects',
+                  'rules_snapshot', 'roster_source_grade_id']
+        read_only_fields = ['rules_snapshot']
+
+    def validate_academic_year(self, value):
+        from .models.exam import ACADEMIC_YEAR_CHOICES
+
+        if not value or value in dict(ACADEMIC_YEAR_CHOICES):
+            return value
+        first, separator, last = value.partition('-')
+        if (separator and first.isdecimal() and last == str(int(first) + 1)
+                and SchoolYear.objects.filter(start_year=int(first)).exists()):
+            return value
+        raise serializers.ValidationError('请选择已配置的学年。')
+
+    def validate_subjects(self, subjects):
+        codes = [item['subject_code'] for item in subjects]
+        if len(codes) != len(set(codes)):
+            raise serializers.ValidationError('考试科目不能重复。')
+        inactive = set(TeachingSubject.objects.filter(active=False, code__in=codes).values_list('code', flat=True))
+        existing = set(self.instance.exam_subjects.values_list('subject_code', flat=True)) if self.instance else set()
+        if inactive - existing:
+            raise serializers.ValidationError('不能添加已停用的科目。')
+        return subjects
+
+    def validate(self, attrs):
+        if self.instance and 'roster_source_grade_id' in attrs:
+            raise serializers.ValidationError({'message': '已创建的考试不能更换名单来源。'})
+        if self.instance is None and attrs.get('academic_year') and 'roster_source_grade_id' not in attrs:
+            year = attrs['academic_year']
+            cohort = attrs['grade_level']
+            date_start = exam_year_start(attrs['date'])
+            if SchoolGrade.objects.filter(cohort=cohort, school_year__start_year__gt=min(date_start, int(year.partition('-')[0]))).exists():
+                raise serializers.ValidationError({'message': '补录历史考试时，请切换到「补录历史考试」并确认借用名单。'})
+        return attrs
 
     def get_exam_subjects(self, obj):
         order_map = {code: index for index, (code, _) in enumerate(EXAM_SUBJECT_CHOICES)}
@@ -113,23 +152,61 @@ class ExamSerializer(serializers.ModelSerializer):
         exam_subjects.sort(key=lambda item: (order_map.get(item.subject_code, 10_000), item.subject_code))
         return ExamSubjectSerializer(exam_subjects, many=True).data
 
+    @transaction.atomic
     def create(self, validated_data):
         subjects_data = validated_data.pop('subjects', [])
         # 自动填入创建者（来自 DRF request user）
         user = self.context['request'].user
         validated_data['created_by'] = user
-        exam = Exam.objects.create(**validated_data)
+        settings = TeachingSettings.objects.filter(pk=1).first()
+        cohort = validated_data['grade_level']
+        source_id = validated_data.pop('roster_source_grade_id', None)
+        source_note = {}
+        if source_id is not None:
+            plan = historical_exam_plan(user, cohort, validated_data['date'])
+            if plan['source'].pk != source_id or plan['academic_year'] != validated_data.get('academic_year'):
+                raise serializers.ValidationError({'message': '名单来源或考试学年已变化，请重新预览。'})
+            if Exam.objects.filter(academic_year=plan['academic_year'], grade_level=cohort, name=validated_data['name']).exists():
+                raise serializers.ValidationError({'message': '该学年、同一届别下已存在同名考试。'})
+            configure_historical_year(plan, cohort, validated_data['date'])
+            roster = plan['participants']
+            source = plan['source']
+            start = source.school_year.start_year
+            source_note = {'roster_source': {'academic_year': f'{start}-{start + 1}', 'grade_level': source.grade_level}}
+        else:
+            roster = Student.objects.filter(
+                cohort=cohort, current_class__cohort=cohort, current_class__active=True, status='在读',
+            ).values_list('student_id', 'current_class_id', 'current_class__class_name')
+        exam = Exam.objects.create(
+            **validated_data,
+            rules_snapshot=settings.exam_rules if settings else default_exam_rules(),
+            participant_snapshot=[
+                {'student_number': student_id, 'class_id': classroom_id, 'class_name': name, **source_note}
+                for student_id, classroom_id, name in roster
+            ],
+        )
+        configured = TeachingSubject.objects.in_bulk(field_name='code')
         for s in subjects_data:
             ExamSubject.objects.create(
                 exam=exam,
                 subject_code=s['subject_code'],
                 subject_name=s['subject_code'],
                 max_score=s['max_score'],
+                include_total=configured[s['subject_code']].include_total if s['subject_code'] in configured else True,
             )
         return exam
 
+    @transaction.atomic
     def update(self, instance, validated_data):
         subjects_data = validated_data.pop('subjects', None)
+        if instance.participant_snapshot is not None and validated_data.get('grade_level', instance.grade_level) != instance.grade_level:
+            raise serializers.ValidationError({'message': '已保存考试名单的考试不能更换届别。'})
+        if any('roster_source' in row for row in instance.participant_snapshot or []):
+            intended_date = validated_data.get('date', instance.date)
+            start = exam_year_start(intended_date)
+            if (validated_data.get('academic_year', instance.academic_year) != instance.academic_year
+                    or f'{start}-{start + 1}' != instance.academic_year):
+                raise serializers.ValidationError({'message': '已借用名单的历史考试不能更改所属学年。'})
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
         instance.save()
@@ -145,7 +222,13 @@ class ExamSerializer(serializers.ModelSerializer):
                     defaults={
                         'subject_name': s['subject_code'],
                         'max_score': s['max_score'],
-                    }
+                    },
+                    create_defaults={
+                        'subject_name': s['subject_code'],
+                        'max_score': s['max_score'],
+                        'include_total': TeachingSubject.objects.filter(code=s['subject_code'])
+                        .values_list('include_total', flat=True).first() is not False,
+                    },
                 )
         return instance
 

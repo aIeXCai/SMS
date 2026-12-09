@@ -4,11 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Option, ScoreRow, ScoreListResponse, ScoreOptions, SelectAllKeysResponse, Filters, ResultModalState } from "../types";
 import { EMPTY_FILTERS } from "../types";
 import { api } from "@/lib/api";
-import { gradeToCohort } from "@/lib/gradeMapping";
 
-export function useScoresData(effectiveToken: string | null, userManagedGrade?: string) {
+export function useScoresData(effectiveToken: string | null, managedCohort?: string) {
   // ── State ──
   const [options, setOptions] = useState<ScoreOptions | null>(null);
+  const [optionsError, setOptionsError] = useState("");
   const [gradeClasses, setGradeClasses] = useState<Option[]>([]);
   const [rows, setRows] = useState<ScoreRow[]>([]);
   const [allSubjects, setAllSubjects] = useState<string[]>([]);
@@ -40,27 +40,21 @@ export function useScoresData(effectiveToken: string | null, userManagedGrade?: 
   const closeResultModal = () => setResultModal((prev) => ({ ...prev, show: false }));
 
   // ── Data fetching ──
+  const optionRequest = useRef(0);
   const fetchOptions = useCallback(async (gradeLevel?: string) => {
+    const request = ++optionRequest.current;
+    setOptionsError("");
     try {
       const params = gradeLevel ? { grade_level: gradeLevel } : undefined;
       const data = await api.get<ScoreOptions>('/scores/options/', params);
+      if (request !== optionRequest.current) return;
       setOptions(data);
+      setGradeClasses(gradeLevel ? data.class_name_choices || [] : []);
       if (data.per_page_options?.length) setPageSize((prev) => data.per_page_options.includes(prev) ? prev : data.per_page_options[0]);
-    } catch (e) { console.error("获取成绩筛选选项失败", e); }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const fetchGradeClasses = async (gradeValue: string) => {
-    try {
-      const data = await api.get<{ class_name_choices?: Option[] }>('/scores/options/', { grade_level: gradeValue });
-      const classes: Option[] = data.class_name_choices || [];
-      setGradeClasses(classes.sort((a, b) => {
-        const aNum = Number((a.label.match(/\d+/) || ["999"])[0]);
-        const bNum = Number((b.label.match(/\d+/) || ["999"])[0]);
-        if (aNum !== bNum) return aNum - bNum;
-        return a.label.localeCompare(b.label, "zh-CN");
-      }));
-    } catch (e) { console.error("获取班级列表失败", e); }
-  };
+    } catch (e) {
+      if (request === optionRequest.current) setOptionsError(e instanceof Error ? e.message : "无法获取筛选选项");
+    }
+  }, []);
 
   const fetchRows = async () => {
     setIsLoading(true);
@@ -107,30 +101,30 @@ export function useScoresData(effectiveToken: string | null, userManagedGrade?: 
   };
 
   // ── Effects ──
-  useEffect(() => { if (!effectiveToken) return; fetchOptions(); }, [effectiveToken, fetchOptions]);
+  useEffect(() => {
+    if (!effectiveToken) return;
+    void fetchOptions(filters.grade_filter || undefined);
+    return () => { optionRequest.current++; };
+  }, [effectiveToken, filters.grade_filter, fetchOptions]);
 
   // Role-aware default: grade_manager auto-filters by managed grade
   const hasInitialized = useRef(false);
   useEffect(() => {
-    if (hasInitialized.current || !effectiveToken || !userManagedGrade) return;
-    const cohort = gradeToCohort(userManagedGrade);
-    if (!cohort) return;
+    if (hasInitialized.current || !effectiveToken || !managedCohort) return;
     hasInitialized.current = true;
-    setFilters((prev) => ({ ...prev, grade_filter: cohort }));
-    setAppliedFilters((prev) => ({ ...prev, grade_filter: cohort }));
-    fetchOptions(cohort);
-    fetchGradeClasses(cohort);
-  }, [effectiveToken, userManagedGrade, fetchOptions]); // eslint-disable-line react-hooks/exhaustive-deps
+    setFilters((prev) => ({ ...prev, grade_filter: managedCohort }));
+    setAppliedFilters((prev) => ({ ...prev, grade_filter: managedCohort }));
+  }, [effectiveToken, managedCohort]);
 
   useEffect(() => { if (!effectiveToken) return; fetchRows(); }, [effectiveToken, currentPage, pageSize, appliedFilters]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return {
-    options, gradeClasses, setGradeClasses, rows, allSubjects, totalCount, numPages,
+    options, optionsError, gradeClasses, rows, allSubjects, totalCount, numPages,
     currentPage, setCurrentPage, pageSize, setPageSize, startIndex, endIndex,
     isLoading, isSelectingAll, filters, setFilters, appliedFilters, setAppliedFilters,
     selected, setSelected, selectedKeys, allFilteredSelected, hasAnySelection,
     currentPageIndeterminate, showDataView, resultModal, showResultModal, closeResultModal,
-    fetchOptions, fetchGradeClasses, fetchRows, fetchAllFilteredRecordKeys,
+    fetchOptions, fetchRows, fetchAllFilteredRecordKeys,
     deleteSelectedRecords, deleteFilteredRecords,
   };
 }

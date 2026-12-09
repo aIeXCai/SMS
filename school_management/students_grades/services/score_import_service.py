@@ -7,7 +7,7 @@ from django.utils import timezone
 from ..models.exam import Exam, SUBJECT_DEFAULT_MAX_SCORES
 from ..models.score import Score, SUBJECT_CHOICES as SCORE_SUBJECT_CHOICES
 from ..models.student import Student
-from ..tasks import update_all_rankings_async
+from .score_mutation_service import ScoreMutationService
 
 
 class ScoreImportServiceError(Exception):
@@ -24,10 +24,7 @@ class ScoreImportService:
 
     @staticmethod
     def _trigger_ranking_update(exam_id):
-        try:
-            update_all_rankings_async.delay(exam_id)
-        except Exception:
-            pass
+        ScoreMutationService._trigger_ranking_update(exam_id)
 
     @classmethod
     def batch_import(cls, excel_file, exam_id):
@@ -66,6 +63,10 @@ class ScoreImportService:
                         max_score_map[subject_code] = Decimal(str(default_config[subject_code]))
 
             subject_codes = [subject_code for subject_code, _ in SCORE_SUBJECT_CHOICES if subject_code in headers]
+            participant_ids = exam.participant_ids()
+            if participant_ids is not None:
+                participant_ids = set(participant_ids)
+                subject_codes = [code for code in subject_codes if code in exam_subject_map]
 
             if not subject_codes:
                 raise ScoreImportServiceError(
@@ -136,6 +137,8 @@ class ScoreImportService:
                     student = students_map.get(student_id)
                     if not student:
                         row_errors.append(f'学号 {student_id} 对应的学生不存在')
+                    elif participant_ids is not None and student.pk not in participant_ids:
+                        row_errors.append('该学生不在本次考试的应考名单中')
 
                     changed_any = False
                     if not row_errors:
@@ -144,17 +147,18 @@ class ScoreImportService:
                             if raw_score in [None, '']:
                                 continue
                             try:
-                                score_value = Decimal(str(raw_score))
+                                value = str(raw_score).strip()
+                                score_value = None if value.lower() in ('缺考', 'ab', 'absent') else Decimal(value)
                             except (TypeError, ValueError, InvalidOperation):
                                 row_errors.append(f'{subject_code} 分数 "{raw_score}" 格式错误（须为数字）')
                                 continue
 
-                            if score_value < 0:
+                            if score_value is not None and (not score_value.is_finite() or score_value < 0):
                                 row_errors.append(f'{subject_code} 分数 {score_value} 不能为负数')
                                 continue
 
                             max_score = max_score_map.get(subject_code)
-                            if max_score is not None and score_value > max_score:
+                            if max_score is not None and score_value is not None and score_value > max_score:
                                 row_errors.append(f'{subject_code} 分数 {score_value} 超过满分 {max_score}')
                                 continue
 

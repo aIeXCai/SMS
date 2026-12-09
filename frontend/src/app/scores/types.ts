@@ -19,7 +19,7 @@ export type ScoreRow = {
     academic_year: string;
     date: string;
   };
-  scores: Record<string, number>;
+  scores: Record<string, number | "缺考">;
 };
 
 export type ScoreListResponse = {
@@ -76,18 +76,4 @@ export type ResultModalState = {
   title: string;
   subtitle: string;
   message: string;
-};
-
-export type ImportResult = {
-  success: boolean;
-  message: string;
-  imported_count: number;
-  failed_count: number;
-  execution_time?: number;
-  error_details?: Array<{
-    row: number;
-    student_id: string;
-    student_name: string;
-    errors: string[];
-  }>;
 };

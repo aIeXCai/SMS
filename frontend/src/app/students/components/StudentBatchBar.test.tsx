@@ -40,12 +40,12 @@ describe("StudentBatchBar", () => {
     render(<StudentBatchBar {...baseProps({ canStudentWrite: true })} />);
     expect(screen.getByText("批量操作")).toBeInTheDocument();
     expect(screen.getByText("全选")).toBeInTheDocument();
-    expect(screen.getByText("批量修改状态为")).toBeInTheDocument();
+    expect(screen.getByLabelText("状态改为")).toBeInTheDocument();
   });
 
   it("shows selected count badge", () => {
     render(<StudentBatchBar {...baseProps({ selectedCount: 5 })} />);
-    expect(screen.getByText("已选择 5 个学生")).toBeInTheDocument();
+    expect(screen.getByText("已选 5 人")).toBeInTheDocument();
   });
 
   it("does NOT display batch operation buttons when canStudentWrite is false", () => {

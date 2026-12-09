@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import { ArrowLeft, PlusCircle } from "lucide-react";
+import PageHeader from "@/components/ui/PageHeader";
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
 import { canWriteExams } from "@/lib/permissions";
@@ -11,8 +12,12 @@ import ExamBasicInfoForm from "../components/ExamBasicInfoForm";
 import ExamSubjectsForm from "../components/ExamSubjectsForm";
 
 type Option = { value: string; label: string };
-type ExamOptions = { academic_years: Option[]; grade_levels: Option[] };
+type ExamOptions = { academic_years: Option[]; grade_levels: Option[]; grades_by_year?: Record<string, Option[]>; current_academic_year?: string | null; managed_cohort?: string | null };
 type SubjectRow = { subject_code: string; max_score: number | "" };
+type HistoricalPlan = {
+  academic_year: string; grade_level: string; source_id: number; source_year: string; source_grade: string;
+  count: number; class_count: number; creates_school_year: boolean; creates_grade: boolean;
+};
 
 export default function CreateExamPage() {
   const { user, token, loading } = useAuth();
@@ -29,6 +34,12 @@ export default function CreateExamPage() {
   const [date, setDate] = useState("");
   const [gradeLevel, setGradeLevel] = useState("");
   const [description, setDescription] = useState("");
+  const [historical, setHistorical] = useState(false);
+  const [historicalCohort, setHistoricalCohort] = useState("");
+  const [preview, setPreview] = useState<{ key: string; plan?: HistoricalPlan; error?: string } | null>(null);
+  const [confirmedKey, setConfirmedKey] = useState("");
+  const previewKey = historical && historicalCohort && date ? `${historicalCohort}|${date}` : "";
+  const plan = previewKey && preview?.key === previewKey ? preview.plan : undefined;
 
   // Step 2 fields
   const [subjects, setSubjects] = useState<SubjectRow[]>([]);
@@ -44,9 +55,22 @@ export default function CreateExamPage() {
   useEffect(() => {
     if (!token) return;
     api.get<ExamOptions>('/exams/options/')
-      .then((data) => setOptions(data))
+      .then((data) => {
+        setOptions(data);
+        if (data.current_academic_year) setAcademicYear((previous) => previous || data.current_academic_year || "");
+        if (data.managed_cohort) setGradeLevel((previous) => previous || data.managed_cohort || "");
+      })
       .catch(console.error);
   }, [token]);
+
+  useEffect(() => {
+    if (!token || !previewKey) return;
+    let cancelled = false;
+    api.get<HistoricalPlan>("/exams/historical-roster", { cohort: historicalCohort, date })
+      .then((data) => { if (!cancelled) setPreview({ key: previewKey, plan: data }); })
+      .catch((error: Error) => { if (!cancelled) setPreview({ key: previewKey, error: error.message }); });
+    return () => { cancelled = true; };
+  }, [token, date, historicalCohort, previewKey]);
 
   useEffect(() => {
     if (!loading && user) {
@@ -57,13 +81,6 @@ export default function CreateExamPage() {
       }
     }
   }, [loading, user, canExamWrite, router]);
-
-  // Pre-select managed grade for grade_manager
-  useEffect(() => {
-    if (user?.role === "grade_manager" && user.managed_grade) {
-      setGradeLevel(user.managed_grade);
-    }
-  }, [user?.role, user?.managed_grade]);
 
   const loadDefaultSubjects = async (grade: string, year: string) => {
     if (!grade || !year) return;
@@ -96,6 +113,16 @@ export default function CreateExamPage() {
   };
 
   const handleNextStep = async () => {
+    if (historical) {
+      if (!plan || confirmedKey !== previewKey || !name.trim()) {
+        setErrors({ name: name.trim() ? "" : "请填写考试名称" });
+        return;
+      }
+      setErrors({});
+      await loadDefaultSubjects(historicalCohort, plan.academic_year);
+      setStep(2);
+      return;
+    }
     if (!validateStep1()) return;
     await loadDefaultSubjects(gradeLevel, academicYear);
     setStep(2);
@@ -126,12 +153,14 @@ export default function CreateExamPage() {
   };
 
   const handleSubmit = async () => {
+    if (historical && (!plan || confirmedKey !== previewKey)) return;
     if (!validateStep2()) return;
     setSubmitting(true);
     try {
       const payload = {
-        academic_year: academicYear, name: name.trim(), date,
-        grade_level: gradeLevel, description: description.trim(),
+        academic_year: plan?.academic_year ?? academicYear, name: name.trim(), date,
+        grade_level: historical ? historicalCohort : gradeLevel, description: description.trim(),
+        ...(plan ? { roster_source_grade_id: plan.source_id } : {}),
         subjects: subjects
           .filter((s) => s.subject_code && s.max_score !== "")
           .map((s) => ({ subject_code: s.subject_code, max_score: Number(s.max_score) })),
@@ -152,27 +181,24 @@ export default function CreateExamPage() {
   if (!canExamWrite) return null;
 
   return (
-    <div>
-      <div className="page-header">
-        <div className="w-full px-4 mx-auto max-w-[1400px]">
-          <div className="flex flex-wrap items-center">
-            <div className="w-full md:w-2/3">
-              <h1><i className="fas fa-plus-circle mr-3"></i>创建考试</h1>
-              <p className="mb-0 opacity-75">创建新的考试并配置科目信息</p>
-            </div>
-            <div className="w-full md:w-1/3 text-right">
-              <Link href="/exams" className="bg-white border border-gray-300 px-4 py-2 rounded hover:bg-gray-50 transition-colors">
-                <i className="fas fa-arrow-left mr-2"></i>返回列表
-              </Link>
-            </div>
-          </div>
-        </div>
-      </div>
+    <div className="ui-page">
+      <PageHeader
+        title="创建考试"
+        description="创建新的考试并配置科目信息"
+        icon={PlusCircle}
+        actions={[{ label: "返回列表", href: "/exams", icon: ArrowLeft, variant: "light" }]}
+      />
 
-      <div className="w-full px-4 mx-auto" style={{ maxWidth: 760 }}>
+      <div className="ui-page-form">
         <ExamStepIndicator step={step} />
 
-        {step === 1 && (
+        {step === 1 && (<>
+          <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="创建考试方式">
+            <button type="button" aria-pressed={!historical} className={`ui-btn ${!historical ? "ui-btn--primary" : "ui-btn--ghost"}`}
+              onClick={() => { setHistorical(false); setErrors({}); }}>常规考试</button>
+            <button type="button" aria-pressed={historical} className={`ui-btn ${historical ? "ui-btn--primary" : "ui-btn--ghost"}`}
+              onClick={() => { setHistorical(true); setErrors({}); }}>补录历史考试</button>
+          </div>
           <ExamBasicInfoForm
             academicYear={academicYear}
             name={name}
@@ -181,22 +207,52 @@ export default function CreateExamPage() {
             description={description}
             options={options}
             errors={errors}
-            onAcademicYearChange={setAcademicYear}
+            onAcademicYearChange={(year) => {
+              setAcademicYear(year);
+              if (!options?.grades_by_year?.[year]?.some((option) => option.value === gradeLevel)) setGradeLevel("");
+            }}
             onNameChange={setName}
-            onDateChange={setDate}
+            onDateChange={(value) => { setDate(value); setConfirmedKey(""); }}
             onGradeLevelChange={handleGradeLevelChange}
             onDescriptionChange={setDescription}
             onNextStep={handleNextStep}
             onCancel={() => router.push("/exams")}
+            nextDisabled={historical && (!plan || confirmedKey !== previewKey)}
+            historicalScope={historical ? (
+              <div className="mb-4 grid gap-3">
+                <label className="ui-field">
+                  <span className="ui-label">入学届别</span>
+                  <select className="ui-select" value={historicalCohort} onChange={(event) => {
+                    setHistoricalCohort(event.target.value); setConfirmedKey("");
+                  }}>
+                    <option value="">请选择届别</option>
+                    {options?.grade_levels.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                  </select>
+                </label>
+                {previewKey && preview?.key !== previewKey && <p role="status" className="m-0 text-sm">正在核对历史学年与名单…</p>}
+                {previewKey && preview?.key === previewKey && preview.error &&
+                  <p role="alert" className="m-0 text-sm text-red-700">{preview.error}</p>}
+                {plan && <div className="grid gap-2 rounded-lg border border-[var(--ui-line)] bg-[#f4faf7] p-3 text-sm">
+                  <strong>{plan.academic_year} 学年 · {plan.grade_level} · {historicalCohort}</strong>
+                  <span>名单来源：{plan.source_year} 学年 {plan.source_grade}，共 {plan.class_count} 个班、{plan.count} 人。</span>
+                  {(plan.creates_school_year || plan.creates_grade) && <span>保存时将补建{plan.creates_school_year ? "学年和上下学期" : ""}{plan.creates_school_year && plan.creates_grade ? "、" : ""}{plan.creates_grade ? "历史年级" : ""}。</span>}
+                  <label className="flex items-start gap-2">
+                    <input type="checkbox" className="ui-check mt-0.5" checked={confirmedKey === previewKey}
+                      onChange={(event) => setConfirmedKey(event.target.checked ? previewKey : "")} />
+                    <span>确认借用这份名单。班级按借用时记录，可能与实际历史分班不同。</span>
+                  </label>
+                </div>}
+              </div>
+            ) : undefined}
           />
-        )}
+        </>)}
 
         {step === 2 && (
           <ExamSubjectsForm
-            academicYear={academicYear}
+            academicYear={plan?.academic_year ?? academicYear}
             name={name}
             date={date}
-            gradeLevelLabel={gradeLevelLabel}
+            gradeLevelLabel={plan ? `${plan.grade_level} · ${historicalCohort}` : gradeLevelLabel}
             description={description}
             subjects={subjects}
             allSubjects={allSubjects}
@@ -212,13 +268,6 @@ export default function CreateExamPage() {
           />
         )}
       </div>
-
-      {/* kept because: page-header gradient */}
-      <style jsx global>{`
-        .page-header { background: rgb(1, 135, 108); color: white; padding: 2rem 0; margin-bottom: 2rem; border-radius: 10px; }
-        .page-header h1 { margin: 0; font-weight: 600; }
-        @media (max-width: 768px) { .page-header { padding: 1rem 0; margin-bottom: 1rem; } }
-      `}</style>
     </div>
   );
 }

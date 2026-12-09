@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { Layers } from "lucide-react";
+import PageHeader from "@/components/ui/PageHeader";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import FilterBuilder, { FilterCondition, FilterLogic } from "./components/FilterBuilder";
@@ -246,23 +248,14 @@ export default function AdvancedTargetStudentsPage() {
   };
 
   return (
-    <div>
-      <div className="page-header">
-        <div className="w-full px-4 mx-auto max-w-[1400px]">
-          <div className="flex flex-wrap items-center">
-            <div className="flex-1 min-w-0">
-              <h1>
-                <i className="fas fa-layer-group mr-3"></i>目标生高级筛选
-              </h1>
-              <p className="mb-0 opacity-75">支持多条件组合、规则复用与实时预览（第二期）</p>
-            </div>
-            <div className="flex-shrink-0 text-right">
-            </div>
-          </div>
-        </div>
-      </div>
+    <div className="ui-page">
+      <PageHeader
+        title="目标生高级筛选"
+        description="支持多条件组合、规则复用与实时预览（第二期）"
+        icon={Layers}
+      />
 
-      <div className="w-full px-4 mx-auto max-w-[1400px]">
+      <div className="w-full">
         <div className="flex flex-wrap gap-3 md:gap-4">
           <div className="flex-1 min-w-0" style={{ minWidth: 'min(100%, 500px)' }}>
             <div className="bg-white rounded-lg shadow filter-card h-100">

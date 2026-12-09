@@ -57,17 +57,18 @@ class AnalysisServiceTests(BaseTestCase):
         chart_data = json.loads(result.get("chart_data_json", "{}"))
         distribution = chart_data.get("score_distributions", {}).get("3班", [])
 
-        self.assertEqual(distribution, [0, 1, 0, 0, 0])
+        self.assertEqual(chart_data['score_ranges'][-1], '85–100%')
+        self.assertEqual(distribution, [0, 0, 0, 1])
 
     def test_grade_total_max_score_fills_missing_subjects_from_default(self):
-        cls = Class.objects.create(grade_level="初三", class_name="4班")
+        cls = Class.objects.create(cohort="初中2023级", grade_level="初三", class_name="4班")
         student = Student.objects.create(student_id="SVC4", name="SVC4", grade_level="初三", current_class=cls)
 
-        exam = Exam.objects.create(name="E_service_grade", academic_year="2025-2026", grade_level="初三", date=date(2024, 4, 1))
+        exam = Exam.objects.create(name="E_service_grade", academic_year="2025-2026", grade_level="初中2023级", date=date(2024, 4, 1))
         ExamSubject.objects.create(exam=exam, subject_code="语文", subject_name="语文", max_score=120)
 
         Score.objects.create(student=student, exam=exam, subject="语文", score_value=100)
         Score.objects.create(student=student, exam=exam, subject="数学", score_value=100)
 
-        result = analyze_grade(exam, "初三")
+        result = analyze_grade(exam, "初中2023级")
         self.assertEqual(result.get("total_max_score"), 240)

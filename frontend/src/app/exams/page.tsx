@@ -2,15 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import { ClipboardList, Plus } from "lucide-react";
+import PageHeader from "@/components/ui/PageHeader";
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
 import { canWriteExams } from "@/lib/permissions";
-import { gradeToCohort } from "@/lib/gradeMapping";
 import ExamFilterBar from "./components/ExamFilterBar";
 import ExamTable from "./components/ExamTable";
 import DeleteExamModal from "./components/DeleteExamModal";
-import ExamsPageStyles from "./components/ExamsPageStyles";
 
 type Exam = {
   id: number;
@@ -26,6 +25,7 @@ type Option = { value: string; label: string };
 type ExamOptions = {
   academic_years: Option[];
   grade_levels: Option[];
+  grades_by_year?: Record<string, Option[]>;
 };
 
 export default function ExamsList() {
@@ -50,9 +50,10 @@ export default function ExamsList() {
 
   // Selection
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const selectedExams = exams.filter((exam) => selectedIds.has(exam.id));
 
   // Modals
-  const [deleteData, setDeleteData] = useState<{ id: number; name: string } | null>(null);
+  const [deleteData, setDeleteData] = useState<Pick<Exam, "id" | "name">[]>([]);
 
   const fetchOptions = async () => {
     try {
@@ -100,13 +101,13 @@ export default function ExamsList() {
     fetchOptions();
   }, [token]);
 
-  // Pre-fill grade filter for grade_manager using grade→cohort mapping
+  // Pre-fill the grade manager's cohort from the current school year.
   const gradePreFilled = useRef(false);
   useEffect(() => {
     if (gradePreFilled.current || !user || !token) return;
     if (user.role === 'grade_manager' && user.managed_grade) {
       gradePreFilled.current = true;
-      const cohort = gradeToCohort(user.managed_grade);
+      const cohort = user.managed_cohort;
       if (cohort) setGradeLevel(cohort);
     }
   }, [user, token]);
@@ -120,7 +121,7 @@ export default function ExamsList() {
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
-      if (!target.closest(".app-custom-dropdown")) {
+      if (!target.closest("[data-exam-filter-dropdown]")) {
         setAcademicYearDropdownOpen(false);
         setGradeLevelDropdownOpen(false);
       }
@@ -144,18 +145,27 @@ export default function ExamsList() {
   };
 
   const handleDeleteConfirm = async () => {
-    if (!deleteData) return;
+    if (!canExamWrite || !deleteData.length) return;
+    const deleted = new Set<number>();
     try {
-      await api.delete(`/exams/${deleteData.id}/`);
-      setDeleteData(null);
-      fetchExams(currentPage);
-    } catch (e) {
-      alert("删除时发生错误");
+      for (const exam of deleteData) {
+        await api.delete(`/exams/${exam.id}/`);
+        deleted.add(exam.id);
+      }
+      setDeleteData([]);
+    } catch {
+      setDeleteData((previous) => previous.filter((exam) => !deleted.has(exam.id)));
+      throw new Error(deleted.size
+        ? `已删除 ${deleted.size} 场考试，其余考试的删除未完成。请核对后重试。`
+        : "未能确认删除。请核对考试列表后重试。");
+    } finally {
+      setSelectedIds((previous) => new Set([...previous].filter((id) => !deleted.has(id))));
+      void fetchExams(currentPage);
     }
   };
 
   const handleSelectAll = () => {
-    if (selectedIds.size === exams.length) {
+    if (selectedExams.length === exams.length) {
       setSelectedIds(new Set());
     } else {
       setSelectedIds(new Set(exams.map((e) => e.id)));
@@ -170,16 +180,8 @@ export default function ExamsList() {
     });
   };
 
-  const handleBatchDelete = async () => {
-    try {
-      for (const id of selectedIds) {
-        await api.delete(`/exams/${id}/`);
-      }
-      setSelectedIds(new Set());
-      fetchExams(currentPage);
-    } catch (e) {
-      alert("批量删除时发生错误");
-    }
+  const handleBatchDelete = () => {
+    setDeleteData(selectedExams);
   };
 
   useEffect(() => {
@@ -192,29 +194,15 @@ export default function ExamsList() {
   if (!user) return null;
 
   return (
-    <div>
-      {/* Page header */}
-      <div className="page-header">
-        <div className="w-full px-4 mx-auto max-w-[1400px]">
-          <div className="flex flex-wrap items-center">
-            <div className="w-full md:w-2/3">
-              <h1>
-                <i className="fas fa-clipboard-list mr-3"></i>考试管理
-              </h1>
-              <p className="mb-0 opacity-75">管理学校的各类考试信息</p>
-            </div>
-            <div className="w-full md:w-1/3 text-right">
-              {canExamWrite && (
-                <Link href="/exams/create" className="secondary-action">
-                  <i className="fas fa-plus mr-2"></i>创建考试
-                </Link>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
+    <div className="ui-page">
+      <PageHeader
+        title="考试管理"
+        description="管理学校的各类考试信息"
+        icon={ClipboardList}
+        actions={canExamWrite ? [{ label: "创建考试", href: "/exams/create", icon: Plus }] : undefined}
+      />
 
-      <div className="w-full px-4 mx-auto max-w-[1400px]">
+      <div className="w-full">
       {/* Filter module */}
       <ExamFilterBar
         academicYear={academicYear}
@@ -222,10 +210,13 @@ export default function ExamsList() {
         academicYearDropdownOpen={academicYearDropdownOpen}
         gradeLevelDropdownOpen={gradeLevelDropdownOpen}
         options={options}
-        onAcademicYearChange={setAcademicYear}
-        onGradeLevelChange={setGradeLevel}
-        onAcademicYearDropdownToggle={() => setAcademicYearDropdownOpen(v => !v)}
-        onGradeLevelDropdownToggle={() => setGradeLevelDropdownOpen(v => !v)}
+        onAcademicYearChange={(value) => {
+          setAcademicYear(value); setCurrentPage(1);
+          if (value && !options?.grades_by_year?.[value]?.some((option) => option.value === gradeLevel)) setGradeLevel("");
+        }}
+        onGradeLevelChange={(value) => { setGradeLevel(value); setCurrentPage(1); }}
+        onAcademicYearDropdownToggle={() => { setAcademicYearDropdownOpen(v => !v); setGradeLevelDropdownOpen(false); }}
+        onGradeLevelDropdownToggle={() => { setGradeLevelDropdownOpen(v => !v); setAcademicYearDropdownOpen(false); }}
         onFilter={handleFilter}
         onReset={resetFilters}
       />
@@ -239,42 +230,23 @@ export default function ExamsList() {
         pageSize={pageSize}
         isLoading={isLoading}
         canExamWrite={canExamWrite}
-        selectedIds={selectedIds}
+        selectedIds={new Set(selectedExams.map((exam) => exam.id))}
         onSelectAll={handleSelectAll}
         onSelectOne={handleSelectOne}
         onBatchDelete={handleBatchDelete}
         onSetCurrentPage={setCurrentPage}
-        onDeleteRequest={setDeleteData}
+        onDeleteRequest={(exam) => setDeleteData([exam])}
       />
 
       {/* Delete confirmation modal */}
-      {canExamWrite && deleteData && (
+      {canExamWrite && deleteData.length > 0 && (
         <DeleteExamModal
-          examName={deleteData.name}
-          onCancel={() => setDeleteData(null)}
+          examNames={deleteData.map((exam) => exam.name)}
+          onCancel={() => setDeleteData([])}
           onConfirm={handleDeleteConfirm}
         />
       )}
       </div>
-
-      <ExamsPageStyles />
-
-      {/* kept because: page-header gradient + secondary-action button */}
-      <style jsx global>{`
-        .page-header { background: rgb(1, 135, 108); color: white; padding: 2rem 0; margin-bottom: 2rem; border-radius: 10px; }
-        a.secondary-action,
-        a.secondary-action:link,
-        a.secondary-action:visited,
-        a.secondary-action:hover,
-        a.secondary-action:active {
-          display: inline-flex; align-items: center; justify-content: center;
-          min-height: 44px; min-width: 144px; padding: 0 16px; border-radius: 12px;
-          background: rgba(255,255,255,0.72); color: #2f3a4b; font-size: 14px;
-          text-decoration: none; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-          transition: all 0.2s ease; cursor: pointer;
-        }
-        a.secondary-action:hover { background: rgba(255,255,255,0.9); color: #1a2535; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
-      `}</style>
     </div>
   );
 }

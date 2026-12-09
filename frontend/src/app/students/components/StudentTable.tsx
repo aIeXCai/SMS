@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { Check, Pencil, Plus, Trash2, Users } from "lucide-react";
+import EmptyState from "@/components/ui/EmptyState";
 import { Student, Stats } from "./types";
 
 interface Props {
@@ -15,6 +17,13 @@ interface Props {
   onDelete: (student: Student) => void;
   onStatusChange: (studentId: number, newStatus: string, currentStatus?: string) => void;
 }
+
+const statusTone: Record<string, string> = {
+  在读: "ui-chip ui-chip--emerald",
+  休学: "ui-chip ui-chip--amber",
+  退学: "ui-chip ui-chip--rose",
+  毕业: "ui-chip ui-chip--sky",
+};
 
 function StudentRow({
   student,
@@ -33,60 +42,51 @@ function StudentRow({
   onDelete: (student: Student) => void;
   onStatusChange: (studentId: number, newStatus: string, currentStatus?: string) => void;
 }) {
-  const statusClass = `status-badge status-${student.status}`;
+  const statusClass = statusTone[student.status] || "ui-chip ui-chip--slate";
 
   return (
     <tr>
       <td>
         {canStudentWrite && (
-          <div className="flex items-center gap-2">
-            <input
-              className="rounded border-gray-300"
-              type="checkbox"
-              checked={Boolean(selected[student.id])}
-              onChange={() => onSelectOne(student.id)}
-            />
-          </div>
+          <input
+            className="ui-check"
+            type="checkbox"
+            checked={Boolean(selected[student.id])}
+            onChange={() => onSelectOne(student.id)}
+            aria-label={`选择 ${student.name}`}
+          />
         )}
       </td>
       <td>
-        <span className="font-bold" style={{ color: '#1e2a25', fontSize: '0.9rem' }}>{student.student_id}</span>
+        <span className="text-[0.88rem] font-bold tabular-nums text-[var(--ui-ink)]">{student.student_id}</span>
       </td>
       <td>
-        <span className="font-medium" style={{ color: '#1e2a25', fontSize: '0.9rem' }}>{student.name}</span>
+        <span className="text-[0.88rem] font-semibold text-[var(--ui-ink)]">{student.name}</span>
       </td>
       <td>
-        {student.gender === "男" ? (
-          <span className="inline-block rounded-full px-3 py-2 text-xs" style={{ background: '#dbeafe', color: '#1d4ed8', border: '1px solid #bfdbfe', fontSize: '0.88rem' }}>
-            <i className="fas fa-mars mr-1"></i>
-            {student.gender}
-          </span>
+        <span className={student.gender === "男" ? "ui-chip ui-chip--blue" : "ui-chip ui-chip--rose"}>
+          {student.gender || "-"}
+        </span>
+      </td>
+      <td>
+        {student.current_class ? (
+          <span className="ui-chip ui-chip--slate">{student.current_class.cohort}</span>
         ) : (
-          <span className="inline-block rounded-full px-3 py-2 text-xs" style={{ background: '#fce7f3', color: '#be185d', border: '1px solid #f9a8d4', fontSize: '0.88rem' }}>
-            <i className="fas fa-venus mr-1"></i>
-            {student.gender || "-"}
-          </span>
+          <span className="text-[var(--ui-ink-3)]">-</span>
         )}
       </td>
       <td>
         {student.current_class ? (
-          <span className="inline-block rounded-full px-3 py-2 text-xs" style={{ background: '#e8f7f4', color: '#01876c', border: '1px solid #b8ddd5', fontSize: '0.88rem' }}>{student.current_class.cohort}</span>
+          <span className="ui-chip ui-chip--sky">{student.current_class.grade_level}</span>
         ) : (
-          <span style={{ color: '#8fa398' }}>-</span>
+          <span className="text-[var(--ui-ink-3)]">-</span>
         )}
       </td>
       <td>
         {student.current_class ? (
-          <span className="inline-block rounded-full px-3 py-2 text-xs" style={{ background: '#d4e8fc', color: '#0369a1', border: '1px solid #a0c4e8', fontSize: '0.88rem' }}>{student.current_class.grade_level}</span>
+          <span className="ui-chip ui-chip--amber">{student.current_class.class_name}</span>
         ) : (
-          <span style={{ color: '#8fa398' }}>-</span>
-        )}
-      </td>
-      <td>
-        {student.current_class ? (
-          <span className="inline-block rounded-full px-3 py-2 text-xs" style={{ background: '#fef3c7', color: '#92400e', border: '1px solid #fde68a', fontSize: '0.88rem' }}>{student.current_class.class_name}</span>
-        ) : (
-          <span style={{ color: '#8fa398' }}>未分配</span>
+          <span className="text-[var(--ui-ink-3)]">未分配</span>
         )}
       </td>
       <td>
@@ -94,37 +94,26 @@ function StudentRow({
       </td>
       <td>
         {canStudentWrite ? (
-          <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
-            <a
-              href={`/students/${student.id}/edit/`}
-              className="text-sm px-2 py-1 rounded"
-              style={{ background: '#b8ddd5', color: '#015a4a', border: '1px solid #8cd4c4' }}
-              title="编辑学生信息"
-            >
-              <i className="fas fa-edit"></i>
+          <div className="flex items-center justify-center gap-1.5">
+            <a href={`/students/${student.id}/edit/`} className="ui-icon-btn" title="编辑学生信息">
+              <Pencil size={14} strokeWidth={2.2} aria-hidden />
             </a>
-            <button
-              type="button"
-              className="text-sm px-2 py-1 rounded"
-              style={{ background: '#fecaca', color: '#b91c1c', border: '1px solid #fca5a5' }}
-              title="删除学生"
-              onClick={() => onDelete(student)}
-            >
-              <i className="fas fa-trash"></i>
+            <button type="button" className="ui-icon-btn ui-icon-btn--danger" title="删除学生" onClick={() => onDelete(student)}>
+              <Trash2 size={14} strokeWidth={2.2} aria-hidden />
             </button>
           </div>
         ) : (
-          <span className="text-gray-500">只读</span>
+          <span className="text-[var(--ui-ink-3)]">只读</span>
         )}
       </td>
       {canStudentWrite && (
         <td>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <select
-              className="border border-gray-300 rounded px-2 py-1 text-sm focus:ring-2 focus:ring-blue-500"
-              style={{ minWidth: "100px" }}
+              className="ui-select h-8 w-[104px] px-2 text-[0.8rem]"
               value={student.status}
               onChange={(e) => onStatusChange(student.id, e.target.value, student.status)}
+              aria-label={`调整 ${student.name} 的状态`}
             >
               {stats?.status_choices.map((st) => (
                 <option key={st} value={st}>
@@ -134,11 +123,11 @@ function StudentRow({
             </select>
             <button
               type="button"
-              className="border border-green-600 text-green-600 text-sm px-2 py-1 rounded hover:bg-green-50 transition-colors"
+              className="ui-icon-btn"
               title="更新状态"
               onClick={() => onStatusChange(student.id, student.status, student.status)}
             >
-              <i className="fas fa-check"></i>
+              <Check size={14} strokeWidth={2.4} aria-hidden />
             </button>
           </div>
         </td>
@@ -162,8 +151,8 @@ export default function StudentTable({
   return (
     <div className="app-table-wrapper">
       {isLoading ? (
-        <div className="text-center py-5">
-          <div className="animate-spin h-8 w-8 border-2 border-blue-600 border-t-transparent rounded-full mx-auto" role="status"></div>
+        <div className="text-center py-10">
+          <div className="animate-spin h-8 w-8 border-2 border-[var(--ui-brand)] border-t-transparent rounded-full mx-auto" role="status"></div>
         </div>
       ) : students.length ? (
         <div className="app-table-scroll">
@@ -171,44 +160,23 @@ export default function StudentTable({
             <thead>
               <tr>
                 <th style={{ width: 50 }}>
-                  <div className="flex items-center gap-2">
-                    <input
-                      className="rounded border-gray-300"
-                      type="checkbox"
-                      checked={allSelected}
-                      onChange={onSelectAll}
-                    />
-                  </div>
+                  <input
+                    className="ui-check"
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={onSelectAll}
+                    aria-label="全选学生"
+                  />
                 </th>
-                <th>
-                  <i className="fas fa-id-card mr-1"></i>学号
-                </th>
-                <th>
-                  <i className="fas fa-user mr-1"></i>姓名
-                </th>
-                <th>
-                  <i className="fas fa-venus-mars mr-1"></i>性别
-                </th>
-                <th>
-                  <i className="fas fa-layer-group mr-1"></i>入学年份
-                </th>
-                <th>
-                  <i className="fas fa-layer-group mr-1"></i>年级
-                </th>
-                <th>
-                  <i className="fas fa-users mr-1"></i>班级
-                </th>
-                <th>
-                  <i className="fas fa-info-circle mr-1"></i>状态
-                </th>
-                <th style={{ width: canStudentWrite ? 50 : 88 }}>
-                  <i className="fas fa-cogs mr-1"></i>操作
-                </th>
-                {canStudentWrite && (
-                  <th style={{ width: 50 }}>
-                    <i className="fas fa-edit mr-1"></i>状态切换
-                  </th>
-                )}
+                <th>学号</th>
+                <th>姓名</th>
+                <th>性别</th>
+                <th>入学年份</th>
+                <th>年级</th>
+                <th>班级</th>
+                <th>状态</th>
+                <th style={{ width: canStudentWrite ? 80 : 88 }}>操作</th>
+                {canStudentWrite && <th style={{ width: 150 }}>状态切换</th>}
               </tr>
             </thead>
             <tbody>
@@ -228,16 +196,20 @@ export default function StudentTable({
           </table>
         </div>
       ) : (
-        <div className="empty-state">
-          <i className="fas fa-users"></i>
-          <h4>暂无学生数据</h4>
-          <p className="mb-3">还没有添加任何学生，点击下方按钮开始添加</p>
+        <EmptyState
+          icon={Users}
+          title="暂无学生数据"
+          description="还没有添加任何学生，点击下方按钮开始添加"
+        >
           {canStudentWrite ? (
-            <Link href="/students/add" className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 transition-colors">
-              <i className="fas fa-plus mr-1"></i>添加第一个学生
-            </Link>
+            <div className="ui-empty__extra">
+              <Link href="/students/add" className="ui-btn ui-btn--primary">
+                <Plus size={15} strokeWidth={2.4} aria-hidden />
+                添加第一个学生
+              </Link>
+            </div>
           ) : null}
-        </div>
+        </EmptyState>
       )}
     </div>
   );

@@ -12,6 +12,7 @@ export function useStudentAnalysisData(
   const [analysisData, setAnalysisData] = useState<AnalysisData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [hasNoData, setHasNoData] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
 
   useEffect(() => {
     if (!effectiveToken || !studentId) return;
@@ -19,6 +20,7 @@ export function useStudentAnalysisData(
     let cancelled = false;
     (async () => {
       setIsLoading(true);
+      setErrorMessage("");
       try {
         const result = await api.get<{ success?: boolean; data?: AnalysisData }>(
           '/scores/student-analysis-data/',
@@ -35,7 +37,7 @@ export function useStudentAnalysisData(
         }
       } catch (error) {
         if (!cancelled) {
-          console.error("加载个人分析数据失败", error);
+          setErrorMessage(error instanceof Error ? error.message : "加载个人分析数据失败");
           setHasNoData(true);
           setAnalysisData(null);
         }
@@ -47,7 +49,7 @@ export function useStudentAnalysisData(
     return () => { cancelled = true; };
   }, [effectiveToken, studentId]);
 
-  return { analysisData, isLoading, hasNoData, setAnalysisData };
+  return { analysisData, isLoading: isLoading && Boolean(studentId), hasNoData: hasNoData || !studentId, errorMessage };
 }
 
 /** Build token + auth header from AuthContext */

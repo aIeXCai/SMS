@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { ArrowLeft, Bookmark } from "lucide-react";
+import PageHeader from "@/components/ui/PageHeader";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
@@ -221,26 +223,15 @@ export default function TargetStudentRulesPage() {
   };
 
   return (
-    <div>
-      <div className="page-header">
-        <div className="w-full px-4 mx-auto max-w-[1400px]">
-          <div className="flex flex-wrap items-center">
-            <div className="flex-1">
-              <h1>
-                <i className="fas fa-bookmark mr-3"></i>我的规则
-              </h1>
-              <p className="mb-0 opacity-75">集中管理高级筛选规则，支持新建、编辑、删除与复用</p>
-            </div>
-            <div className="flex-shrink-0 text-right">
-              <Link href="/target-students/advanced" className="secondary-action">
-                <i className="fas fa-arrow-left mr-2"></i>返回高级筛选
-              </Link>
-            </div>
-          </div>
-        </div>
-      </div>
+    <div className="ui-page">
+      <PageHeader
+        title="我的规则"
+        description="集中管理高级筛选规则，支持新建、编辑、删除与复用"
+        icon={Bookmark}
+        actions={[{ label: "返回高级筛选", href: "/target-students/advanced", icon: ArrowLeft }]}
+      />
 
-      <div className="w-full px-4 mx-auto max-w-[1400px]">
+      <div className="w-full">
         <div className="flex flex-wrap">
           <div className="w-full xl:w-3/5 xl:pr-2">
             <div className="bg-white rounded-lg shadow filter-card h-100">
@@ -410,25 +401,6 @@ export default function TargetStudentRulesPage() {
       </div>
 
       <style jsx global>{`
-        .page-header {
-          background: rgb(1, 135, 108);
-          color: white;
-          padding: 2rem 0;
-          margin-bottom: 2rem;
-          border-radius: 10px;
-        }
-        a.secondary-action,
-        a.secondary-action:link,
-        a.secondary-action:visited,
-        a.secondary-action:hover,
-        a.secondary-action:active {
-          display: inline-flex; align-items: center; justify-content: center;
-          min-height: 44px; min-width: 144px; padding: 0 16px; border-radius: 12px;
-          background: rgba(255,255,255,0.72); color: #2f3a4b; font-size: 14px;
-          text-decoration: none; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-          transition: all 0.2s ease; cursor: pointer;
-        }
-        a.secondary-action:hover { background: rgba(255,255,255,0.9); color: #1a2535; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
       `}</style>
 
       <UnifiedModal

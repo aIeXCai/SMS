@@ -1,39 +1,6 @@
 export default function ResultPageStyles() {
   return (
     <style jsx global>{`
-      .page-header {
-        background: rgb(1, 135, 108);
-        color: white;
-        padding: 2rem 0;
-        margin-bottom: 2rem;
-        border-radius: 10px;
-      }
-      a.secondary-action,
-      a.secondary-action:link,
-      a.secondary-action:visited,
-      a.secondary-action:hover,
-      a.secondary-action:active {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        min-height: 44px;
-        min-width: 144px;
-        padding: 0 16px;
-        border-radius: 12px;
-        background: rgba(255, 255, 255, 0.72);
-        color: #2f3a4b;
-        font-size: 14px;
-        text-decoration: none;
-        backdrop-filter: blur(8px);
-        -webkit-backdrop-filter: blur(8px);
-        transition: all 0.2s ease;
-        cursor: pointer;
-      }
-      a.secondary-action:hover {
-        background: rgba(255, 255, 255, 0.9);
-        color: #1a2535;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-      }
       .filter-card .card-body {
         overflow: visible !important;
       }

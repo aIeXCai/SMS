@@ -4,36 +4,8 @@
    ================================================================ */
 
 /* --- Page header (analysis variant: gradient + 15px radius) --- */
-.analysis-page-header {
-  background: linear-gradient(135deg, rgb(1,135,108) 0%, rgb(1,105,85) 100%);
-  color: white;
-  padding: 2rem 0;
-  margin-bottom: 2rem;
-  border-radius: 15px;
-}
-.analysis-page-header .breadcrumb-item,
-.analysis-page-header .breadcrumb-item a,
-.analysis-page-header .breadcrumb-item.active,
-.analysis-page-header .breadcrumb-item + .breadcrumb-item::before {
-  color: #ffffff;
-}
 
 /* --- Back button --- */
-.btn-return {
-  background: gray;
-  border: none;
-  border-radius: 25px;
-  padding: 0.75rem 2rem;
-  color: white;
-  font-weight: 500;
-  transition: all 0.3s ease;
-  box-shadow: 0 8px 25px rgba(1, 135, 108, 0.2);
-}
-.btn-return:hover {
-  transform: translateY(-2px);
-  color: white;
-  box-shadow: 0 12px 35px rgba(1, 135, 108, 0.3);
-}
 
 /* --- Analysis info card --- */
 .analysis-info-card {

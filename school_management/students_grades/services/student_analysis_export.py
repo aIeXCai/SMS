@@ -26,6 +26,10 @@ class StudentAnalysisExportService:
     CHART_NEGATIVE_SOFT = "D9A3A3"
 
     @staticmethod
+    def comparable_totals(current, previous):
+        return bool(previous and current.get('total_signature') and current['total_signature'] == previous.get('total_signature'))
+
+    @staticmethod
     def _write_chart_notice(sheet, cell, message, is_error=False):
         notice_cell = sheet[cell]
         notice_cell.value = message
@@ -119,9 +123,10 @@ class StudentAnalysisExportService:
         first_exam = exams[0]
         latest_exam = exams[-1]
         prev_exam = exams[-2] if len(exams) > 1 else None
+        decimals = (latest_exam.get("rules") or {}).get("decimals", 1)
 
         total_scores = [cls._to_number(item.get("total_score")) for item in exams if cls._to_number(item.get("total_score")) is not None]
-        avg_total_score = round(sum(total_scores) / len(total_scores), 1) if total_scores else None
+        avg_total_score = round(sum(total_scores) / len(total_scores), decimals) if total_scores else None
         best_exam = max(exams, key=lambda item: cls._to_number(item.get("total_score")) if cls._to_number(item.get("total_score")) is not None else -1)
         worst_exam = min(exams, key=lambda item: cls._to_number(item.get("total_score")) if cls._to_number(item.get("total_score")) is not None else 10 ** 9)
 
@@ -152,6 +157,7 @@ class StudentAnalysisExportService:
             latest_subject_snapshot.append(
                 {
                     "subject_name": subject_name,
+                    "status": subject_score.get("status"),
                     "score_value": subject_score.get("score_value") if subject_score.get("score_value") is not None else "-",
                     "class_rank": subject_score.get("class_rank") if subject_score.get("class_rank") is not None else "-",
                     "grade_rank": subject_score.get("grade_rank") if subject_score.get("grade_rank") is not None else "-",
@@ -160,6 +166,7 @@ class StudentAnalysisExportService:
 
         return {
             "student_info": analysis_data.get("student_info") or {},
+            "rules": latest_exam.get("rules") or {},
             "subjects": subjects,
             "exams": exams,
             "overview": {
@@ -171,7 +178,7 @@ class StudentAnalysisExportService:
                 "best_grade_rank_exam": best_rank_exam if grade_rank_values else None,
                 "worst_grade_rank_exam": worst_rank_exam if grade_rank_values else None,
                 "score_range": (
-                    round(max(total_scores) - min(total_scores), 1)
+                    round(max(total_scores) - min(total_scores), decimals)
                     if len(total_scores) >= 2
                     else (0 if len(total_scores) == 1 else None)
                 ),
@@ -180,8 +187,8 @@ class StudentAnalysisExportService:
                 "latest_grade_rank": latest_grade_rank,
                 "latest_class_rank": latest_exam.get("class_total_rank"),
                 "delta_total_score": (
-                    round(latest_total_score - prev_total_score, 1)
-                    if latest_total_score is not None and prev_total_score is not None
+                    round(latest_total_score - prev_total_score, decimals)
+                    if latest_total_score is not None and prev_total_score is not None and cls.comparable_totals(latest_exam, prev_exam)
                     else None
                 ),
                 "delta_grade_rank": (
@@ -228,6 +235,7 @@ class StudentAnalysisExportService:
             nonlocal row_index
             sheet.merge_cells(start_row=row_index, start_column=1, end_row=row_index, end_column=2)
             cell = sheet.cell(row=row_index, column=1, value=text)
+            cell.data_type = "s"
             cell.font = title_font
             cell.fill = title_fill
             cell.border = border
@@ -251,6 +259,8 @@ class StudentAnalysisExportService:
             nonlocal row_index
             label_cell = sheet.cell(row=row_index, column=1, value=label)
             value_cell = sheet.cell(row=row_index, column=2, value=value if value is not None else "-")
+            if isinstance(value, str):
+                value_cell.data_type = "s"
             label_cell.font = label_font
             value_cell.font = value_font
             label_cell.alignment = Alignment(horizontal="left", vertical="center")
@@ -261,7 +271,10 @@ class StudentAnalysisExportService:
 
         student_name = student_info.get("name") or "未知学生"
         student_no = student_info.get("student_id") or "-"
-        write_title(f"个人成绩分析报告（{student_name} / {student_no}）")
+        rules = payload.get("rules") or {}
+        decimals = rules.get("decimals", 1)
+        title = rules.get("report_title") or "个人成绩分析报告"
+        write_title(f"{title}（{student_name} / {student_no}）")
 
         write_section("A. 学生信息区")
         write_item("姓名", student_name)
@@ -270,20 +283,32 @@ class StudentAnalysisExportService:
         write_item("班级", student_info.get("class_name") or "-")
         write_item("分析时间", overview.get("analysis_time") or "-")
         write_item("分析覆盖考试数", overview.get("total_exams") or 0)
+        if rules.get("teacher_name"):
+            write_item("教师署名", rules["teacher_name"])
+        for label, rank in [("级排名次预警", "grade"), ("班排名次预警", "class")]:
+            alerts = []
+            for previous, current in zip(payload["exams"], payload["exams"][1:]):
+                threshold = current.get("rules", {}).get(f"rank_alert_{rank}", 0)
+                change = cls._rank_change(cls._normalize_rank(previous.get(f"{rank}_total_rank")),
+                                          cls._normalize_rank(current.get(f"{rank}_total_rank")))
+                if threshold and isinstance(change, int) and abs(change) >= threshold:
+                    alerts.append(f"{current.get('name')} {cls.format_change(change)} 名")
+            if alerts:
+                write_item(label, "、".join(alerts))
 
         best_exam = overview.get("best_exam") or {}
         worst_exam = overview.get("worst_exam") or {}
         write_section("B. 总分概览区")
-        write_item("总分均分", cls.format_number(overview.get("avg_total_score")))
+        write_item("总分均分", cls.format_number(overview.get("avg_total_score"), decimals))
         write_item(
             "最好总分+排名",
-            f"{cls.format_number(best_exam.get('total_score'))}（班级{best_exam.get('class_total_rank') or '-'} / 年级{best_exam.get('grade_total_rank') or '-'}）",
+            f"{cls.format_number(best_exam.get('total_score'), decimals)}（班级{best_exam.get('class_total_rank') or '-'} / 年级{best_exam.get('grade_total_rank') or '-'}）",
         )
         write_item(
             "最低总分+排名",
-            f"{cls.format_number(worst_exam.get('total_score'))}（班级{worst_exam.get('class_total_rank') or '-'} / 年级{worst_exam.get('grade_total_rank') or '-'}）",
+            f"{cls.format_number(worst_exam.get('total_score'), decimals)}（班级{worst_exam.get('class_total_rank') or '-'} / 年级{worst_exam.get('grade_total_rank') or '-'}）",
         )
-        write_item("总分波动区间", cls.format_number(overview.get("score_range")))
+        write_item("总分波动区间", cls.format_number(overview.get("score_range"), decimals))
 
         best_rank_exam = overview.get("best_grade_rank_exam") or {}
         worst_rank_exam = overview.get("worst_grade_rank_exam") or {}
@@ -296,7 +321,7 @@ class StudentAnalysisExportService:
         latest_exam = overview.get("latest_exam") or {}
         write_section("D. 最新考试快照区")
         write_item("最新考试", latest_exam.get("name") or "-")
-        write_item("最新考试总分", cls.format_number(overview.get("latest_total_score")))
+        write_item("最新考试总分", cls.format_number(overview.get("latest_total_score"), decimals))
         write_item(
             "最新考试班级/年级排名",
             f"班级{overview.get('latest_class_rank') or '-'} / 年级{overview.get('latest_grade_rank') or '-'}",
@@ -306,9 +331,10 @@ class StudentAnalysisExportService:
 
         write_section("E. 最新科目快照区")
         for item in overview.get("latest_subject_snapshot") or []:
+            display_score = "缺考" if item.get("status") == "absent" else cls.format_number(item.get("score_value"), rules.get("decimals", 1))
             write_item(
                 item.get("subject_name") or "-",
-                f"{cls.format_number(item.get('score_value'))}（班排{item.get('class_rank')} / 级排{item.get('grade_rank')}）",
+                f"{display_score}（班排{item.get('class_rank')} / 级排{item.get('grade_rank')}）",
             )
 
     @staticmethod
@@ -396,7 +422,6 @@ class StudentAnalysisExportService:
         exams = payload.get("exams") or []
         first_rank = cls._normalize_rank(exams[0].get("grade_total_rank")) if exams else None
 
-        numeric_totals = []
         for index, exam in enumerate(exams):
             prev_exam = exams[index - 1] if index > 0 else None
 
@@ -407,9 +432,10 @@ class StudentAnalysisExportService:
             prev_grade_rank = cls._normalize_rank(prev_exam.get("grade_total_rank")) if prev_exam else None
             current_class_rank = cls._normalize_rank(exam.get("class_total_rank"))
 
-            numeric_totals.append(current_total)
-            window_totals = [value for value in numeric_totals if value is not None][-3:]
-            rolling_avg = round(sum(window_totals) / len(window_totals), 1) if window_totals else "-"
+            window = exams[max(0, index - 2):index + 1]
+            window_totals = [cls._to_number(item.get('total_score')) for item in window]
+            rolling_avg = round(sum(window_totals) / 3, 1) if (len(window) == 3 and None not in window_totals and
+                all(cls.comparable_totals(exam, item) for item in window)) else '-'
 
             row = [
                 exam.get("name") or "-",
@@ -417,7 +443,8 @@ class StudentAnalysisExportService:
                 current_total if current_total is not None else "-",
                 current_class_rank if current_class_rank is not None else "-",
                 current_grade_rank if current_grade_rank is not None else "-",
-                (round(current_total - prev_total, 1) if current_total is not None and prev_total is not None else "-"),
+                (round(current_total - prev_total, 1) if current_total is not None and prev_total is not None and
+                 cls.comparable_totals(exam, prev_exam) else "-"),
                 cls._rank_change(prev_grade_rank, current_grade_rank),
                 rolling_avg,
                 cls._rank_change(first_rank, current_grade_rank),
@@ -550,7 +577,7 @@ class StudentAnalysisExportService:
                 class_rank = cls._normalize_rank(score_item.get("class_rank"))
                 grade_rank = cls._normalize_rank(score_item.get("grade_rank"))
                 row.extend([
-                    score_value if score_value is not None else "-",
+                    "缺考" if score_item.get("status") == "absent" else score_value if score_value is not None else "-",
                     class_rank if class_rank is not None else "-",
                     grade_rank if grade_rank is not None else "-",
                 ])

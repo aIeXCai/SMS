@@ -1,29 +1,24 @@
 export default function QueryPageStyles() {
   return (
     <style jsx global>{`
-      .page-header {
-        background: rgb(1, 135, 108);
-        color: white;
-        padding: 2rem 0;
-        margin-bottom: 2rem;
-        border-radius: 10px;
-      }
       .stats-summary {
-        background: white;
-        border-radius: 12px;
-        padding: 1rem 1.25rem;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+        background: #ffffff;
+        border: 1px solid var(--ui-line);
+        border-radius: var(--ui-radius);
+        padding: 0.9rem 1.15rem;
+        box-shadow: var(--ui-shadow);
         margin-bottom: 1rem;
       }
       .stats-icon {
-        width: 48px;
-        height: 48px;
-        border-radius: 50%;
+        width: 44px;
+        height: 44px;
+        border-radius: 13px;
         display: flex;
         align-items: center;
         justify-content: center;
-        background: #e8f7f4;
-        color: #01876c;
+        background: var(--ui-brand-soft);
+        color: var(--ui-brand);
+        margin-right: 0.9rem;
       }
       .query-table-scroll {
         scroll-behavior: smooth;

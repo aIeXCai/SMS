@@ -1,231 +1,90 @@
 "use client";
 
-interface StatsChoices {
-  status_choices: string[];
-  grade_level_choices: string[];
-  cohort_choices: string[];
-  class_name_choices: string[];
-}
+import type { ChangeEvent, ReactNode } from "react";
 
 interface Props {
   formData: Record<string, string>;
   fieldErrors: Record<string, string[]>;
-  statsChoices: StatsChoices;
-  onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => void;
-}
-
-function renderInput(
-  id: string,
-  label: string,
-  formData: Record<string, string>,
-  fieldErrors: Record<string, string[]>,
-  onChange: Props["onChange"],
-  type = "text",
-  required = false,
-  placeholder = " "
-) {
-  return (
-    <div className="w-full md:w-1/2 mb-3">
-      <div className="form-floating">
-        <input
-          type={type}
-          className={`form-control ${fieldErrors[id] ? "is-invalid" : ""}`}
-          id={id}
-          name={id}
-          value={formData[id] || ""}
-          onChange={onChange}
-          required={required}
-          placeholder={placeholder}
-        />
-        <label htmlFor={id} className={required ? "required-field" : ""}>
-          {label}
-        </label>
-        {fieldErrors[id] && (
-          <div className="invalid-feedback">
-            {fieldErrors[id].map((err, i) => <div key={i}>{err}</div>)}
-          </div>
-        )}
-      </div>
-    </div>
-  );
+  statsChoices: {
+    status_choices: string[];
+    grade_level_choices: string[];
+    cohort_choices: string[];
+    class_name_choices: string[];
+  };
+  onChange: (event: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => void;
 }
 
 export default function StudentFormFields({ formData, fieldErrors, statsChoices, onChange }: Props) {
+  const cohortYears = Array.from(new Set(statsChoices.cohort_choices.flatMap((cohort) => {
+    const parts = /^(初中|高中)?(\d{4})级?$/.exec(cohort);
+    return parts && (!formData.section || !parts[1] || parts[1] === formData.section) ? [parts[2]] : [];
+  }))).sort();
+  function control(id: string, className: string, required = false) {
+    return {
+      id, name: id, value: formData[id] ?? "", onChange, required,
+      className: `${className} min-w-0${fieldErrors[id]?.length ? " !border-red-600" : ""}`,
+      "aria-invalid": fieldErrors[id]?.length ? true : undefined,
+      "aria-describedby": fieldErrors[id]?.length ? `${id}-error` : undefined,
+    };
+  }
+
+  function field(id: string, label: string, element: ReactNode, required = false, wide = false) {
+    const errors = fieldErrors[id];
+    return (
+      <div className={`ui-field${wide ? " sm:col-span-2" : ""}`}>
+        <label className={`ui-label m-0 leading-5${required ? " after:ml-1 after:text-red-600 after:content-['*']" : ""}`} htmlFor={id}>
+          {label}
+        </label>
+        {element}
+        {!!errors?.length && <ul id={`${id}-error`} className="m-0 list-none p-0 text-sm text-red-700">
+          {errors.map((message, index) => <li key={index}>{message}</li>)}
+        </ul>}
+      </div>
+    );
+  }
+
+  function input(id: string, label: string, type = "text", required = false) {
+    return field(id, label, <input type={type} {...control(id, "ui-input", required)} />, required);
+  }
+
+  function select(id: string, label: string, choices: readonly string[], placeholder?: string, required = false) {
+    return field(id, label, (
+      <select {...control(id, "ui-select", required)}>
+        {placeholder && <option value="">{placeholder}</option>}
+        {id === "grade_level" && formData[id] && !choices.includes(formData[id]) &&
+          <option value={formData[id]}>{formData[id]}（原记录）</option>}
+        {choices.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
+      </select>
+    ), required);
+  }
+
   return (
-    <div className="flex flex-wrap">
-      {renderInput("student_id", "学号", formData, fieldErrors, onChange, "text", true)}
-      {renderInput("name", "姓名", formData, fieldErrors, onChange, "text", true)}
-
-      <div className="w-full md:w-1/2 mb-3">
-        <div className="form-floating">
-          <select
-            className={`form-select ${fieldErrors.gender ? "is-invalid" : ""}`}
-            id="gender"
-            name="gender"
-            value={formData.gender}
-            onChange={onChange}
-          >
-            <option value="">---------</option>
-            <option value="男">男</option>
-            <option value="女">女</option>
-          </select>
-          <label htmlFor="gender">性别</label>
-          {fieldErrors.gender && (
-            <div className="invalid-feedback">
-              {fieldErrors.gender.map((err, i) => <div key={i}>{err}</div>)}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {renderInput("date_of_birth", "出生日期", formData, fieldErrors, onChange, "date")}
-
-      <div className="w-full md:w-1/2 mb-3">
-        <div className="form-floating">
-          <select
-            className={`form-select ${fieldErrors.status ? "is-invalid" : ""}`}
-            id="status"
-            name="status"
-            value={formData.status}
-            onChange={onChange}
-          >
-            {statsChoices.status_choices.map(st => (
-              <option key={st} value={st}>{st}</option>
-            ))}
-          </select>
-          <label htmlFor="status">在校状态</label>
-          {fieldErrors.status && (
-            <div className="invalid-feedback">
-              {fieldErrors.status.map((err, i) => <div key={i}>{err}</div>)}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {renderInput("id_card_number", "身份证号码", formData, fieldErrors, onChange)}
-      {renderInput("student_enrollment_number", "学籍号", formData, fieldErrors, onChange)}
-
-      <div className="w-full md:w-1/2 mb-3">
-        <div className="form-floating">
-          <textarea
-            className={`form-control ${fieldErrors.home_address ? "is-invalid" : ""}`}
-            id="home_address"
-            name="home_address"
-            value={formData.home_address}
-            onChange={onChange}
-            placeholder=" "
-            style={{ height: "calc(3.5rem + 2px)" }}
-          ></textarea>
-          <label htmlFor="home_address">家庭地址</label>
-          {fieldErrors.home_address && (
-            <div className="invalid-feedback">
-              {fieldErrors.home_address.map((err, i) => <div key={i}>{err}</div>)}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {renderInput("guardian_name", "监护人姓名", formData, fieldErrors, onChange)}
-      {renderInput("guardian_contact_phone", "监护人联系电话", formData, fieldErrors, onChange)}
-      {renderInput("entry_date", "入学日期", formData, fieldErrors, onChange, "date")}
-      {renderInput("graduation_date", "毕业日期", formData, fieldErrors, onChange, "date")}
-
-      <div className="w-full md:w-1/2 mb-3">
-        <div className="form-floating">
-          <select
-            className="form-select"
-            id="section"
-            name="section"
-            value={formData.section}
-            onChange={onChange}
-            required
-          >
-            <option value="">请选择学段</option>
-            <option value="初中">初中</option>
-            <option value="高中">高中</option>
-          </select>
-          <label htmlFor="section" className="required-field">
-            <i className="fas fa-layer-group mr-1"></i>学段
-          </label>
-        </div>
-      </div>
-
-      <div className="w-full md:w-1/2 mb-3">
-        <div className="form-floating">
-          <select
-            className="form-select"
-            id="cohort_year"
-            name="cohort_year"
-            value={formData.cohort_year}
-            onChange={onChange}
-            required
-          >
-            <option value="">请选择入学年份</option>
-            <option value="2023">2023级</option>
-            <option value="2024">2024级</option>
-            <option value="2025">2025级</option>
-            <option value="2026">2026级</option>
-            <option value="2027">2027级</option>
-            <option value="2028">2028级</option>
-            <option value="2029">2029级</option>
-          </select>
-          <label htmlFor="cohort_year" className="required-field">
-            <i className="fas fa-calendar mr-1"></i>入学年份
-          </label>
-        </div>
-      </div>
-
-      <div className="w-full md:w-1/2 mb-3">
-        <div className="form-floating">
-          <select
-            className={`form-select ${fieldErrors.grade_level ? "is-invalid" : ""}`}
-            id="grade_level"
-            name="grade_level"
-            value={formData.grade_level}
-            onChange={onChange}
-            required
-          >
-            <option value="">请选择年级</option>
-            {statsChoices.grade_level_choices.map(c => (
-              <option key={c} value={c}>{c}</option>
-            ))}
-          </select>
-          <label htmlFor="grade_level" className="required-field">
-            <i className="fas fa-graduation-cap mr-1"></i>当前年级
-          </label>
-          {fieldErrors.grade_level && (
-            <div className="invalid-feedback">
-              {fieldErrors.grade_level.map((err, i) => <div key={i}>{err}</div>)}
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="w-full md:w-1/2 mb-3">
-        <div className="form-floating">
-          <select
-            className={`form-select ${fieldErrors.class_name ? "is-invalid" : ""}`}
-            id="class_name"
-            name="class_name"
-            value={formData.class_name}
-            onChange={onChange}
-            required
-          >
-            <option value="">请选择班级</option>
-            {statsChoices.class_name_choices.map(c => (
-              <option key={c} value={c}>{c}</option>
-            ))}
-          </select>
-          <label htmlFor="class_name" className="required-field">
-            <i className="fas fa-users mr-1"></i>班级名称
-          </label>
-          {fieldErrors.class_name && (
-            <div className="invalid-feedback">
-              {fieldErrors.class_name.map((err, i) => <div key={i}>{err}</div>)}
-            </div>
-          )}
-        </div>
-      </div>
+    <div className="grid min-w-0 grid-cols-1 items-start gap-x-5 gap-y-4 sm:grid-cols-2">
+      {input("student_id", "学号", "text", true)}
+      {input("name", "姓名", "text", true)}
+      {select("gender", "性别", ["男", "女"], "未填写")}
+      {input("date_of_birth", "出生日期", "date")}
+      {select("status", "在校状态", statsChoices.status_choices)}
+      {input("id_card_number", "身份证号码")}
+      {input("student_enrollment_number", "学籍号")}
+      {input("guardian_name", "监护人姓名")}
+      {input("guardian_contact_phone", "监护人联系电话")}
+      {input("entry_date", "入学日期", "date")}
+      {input("graduation_date", "毕业日期", "date")}
+      {field("home_address", "家庭地址", <textarea rows={2} {...control("home_address", "ui-input !h-auto resize-y py-2")} />, false, true)}
+      {select("section", "学段", ["初中", "高中"], "请选择学段", true)}
+      {field("cohort_year", "入学年份", (
+        <select {...control("cohort_year", "ui-select", true)}>
+          <option value="">请选择入学年份</option>
+          {formData.cohort_year && !cohortYears.includes(formData.cohort_year) &&
+            <option value={formData.cohort_year}>{formData.cohort_year}级（原记录）</option>}
+          {cohortYears.map((year) => (
+            <option key={year} value={year}>{year}级</option>
+          ))}
+        </select>
+      ), true)}
+      {select("grade_level", "当前年级", statsChoices.grade_level_choices, "请选择年级", true)}
+      {select("class_name", "班级名称", statsChoices.class_name_choices, "请选择班级", true)}
     </div>
   );
 }
