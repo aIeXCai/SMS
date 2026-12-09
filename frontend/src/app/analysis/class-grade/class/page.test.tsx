@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { ReportContent } from "./page";
+import { ReportContent } from "./class-report-page";
 
 vi.mock("@/lib/chart", () => ({ default: class { destroy() {} } }));
 

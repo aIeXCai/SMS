@@ -353,13 +353,13 @@ function Multi({ report, fmt, open }: { report: Report; fmt: Formatter; open: (d
       participants={report.participants} restricted={report.restricted} />
     <Panel title="班级名次结构对比" icon={Users}>{select(rankCode, setRankCode)}
       <DataTable headers={["班级", "参与人数", "有效人数", ...rankLabels]} rows={groups.map((group) =>
-        [<button className={styles.textButton} type="button" onClick={() => open({ title: group.name, code: rankCode,
+        [<button key={group.id} className={styles.textButton} type="button" onClick={() => open({ title: group.name, code: rankCode,
           ids: group.metrics[rankCode].rank_bands.flat() })}>{group.name}</button>, group.participants, group.metrics[rankCode].count,
           ...group.metrics[rankCode].rank_bands.map((ids, i) => drill(group, rankLabels[i], ids, rankCode))])} />
     </Panel>
     <Panel title="多科不及格人数" icon={Users}>
       <DataTable headers={["班级", "参与人数", "完整成绩", ...failLabels]} rows={groups.map((group) =>
-        [<button className={styles.textButton} type="button" onClick={() => open({ title: group.name, failures: true,
+        [<button key={group.id} className={styles.textButton} type="button" onClick={() => open({ title: group.name, failures: true,
           ids: group.metrics.total.rank_bands.flat() })}>{group.name}</button>, group.participants, group.complete,
           ...group.failure_bands.map((ids, i) => drill(group, failLabels[i], ids, "total", true))])} />
     </Panel>
@@ -474,7 +474,7 @@ function Grade({ report, fmt, open, openModal }: {
       <Picker label="查看科目" items={rankItems} value={displayedRank} onChange={setRankCode} />
       <DataTable headers={["位次段", "人数", "占有效排名", "查看"]} rows={baseline[displayedRank].rank_bands.map((ids, i) =>
         [rankLabels[i], `${ids.length} 人`, i === rankLabels.length - 1 || !baseline[displayedRank].count ? "—" : percent(fmt, ids.length / baseline[displayedRank].count * 100),
-          <button type="button" className={styles.textButton} disabled={!ids.length}
+          <button key={rankLabels[i]} type="button" className={styles.textButton} disabled={!ids.length}
             onClick={() => openModal({ title: `${rankItems.find(([key]) => key === displayedRank)?.[1]} · ${rankLabels[i]}`, ids, code: displayedRank })}>查看学生</button>])} />
     </Panel>
     <ClassTable title="各班统计" groups={groups} fmt={fmt} />

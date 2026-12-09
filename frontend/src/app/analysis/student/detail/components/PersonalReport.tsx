@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Award, BarChart3, ClipboardList, ListChecks, Target, TrendingUp } from "lucide-react";
 import Chart from "@/lib/chart";
 import { Panel, Picker } from "../../../class-grade/report-ui";
@@ -241,13 +241,13 @@ export default function PersonalReport({ data }: { data: AnalysisData }) {
           const items = recent.map((exam) => code === "total" ? total(exam) : exam.scores.find((s) => s.subject_name === code));
           const rates = items.map((s) => ratio(effective(s), s?.full_score));
           const name = code === "total" ? "总分" : names.get(code) || code;
-          return [name, ...items.map((s) => s ? statusScore(s) : "—"), <Spark name={name} values={rates} />, trendEvaluation(rates)];
+          return [name, ...items.map((s) => s ? statusScore(s) : "—"), <Spark key={code} name={name} values={rates} />, trendEvaluation(rates)];
         })} />
     </Panel>
     <Panel title="学生详细成绩数据" icon={ClipboardList}>
       <Table headers={["考试名称", "总分", "班排", "级排", "各科详情"]} rows={exams.map((exam) => [
-        <><strong>{exam.name}</strong><br /><small>{exam.exam_date} · {exam.class_name}</small></>, fmt(exam.total_score), rank(exam.class_total_rank),
-        rank(exam.grade_total_rank), <div className={styles.personalChips}>{exam.scores.map((s) => <span key={s.subject_name}>
+        <Fragment key="exam"><strong>{exam.name}</strong><br /><small>{exam.exam_date} · {exam.class_name}</small></Fragment>, fmt(exam.total_score), rank(exam.class_total_rank),
+        rank(exam.grade_total_rank), <div key="scores" className={styles.personalChips}>{exam.scores.map((s) => <span key={s.subject_name}>
           {s.label || s.subject_name}：{statusScore(s)}{s.grade_rank != null && ` · 级排 ${s.grade_rank}`}{s.class_rank != null && ` · 班排 ${s.class_rank}`}
         </span>)}</div>,
       ])} />

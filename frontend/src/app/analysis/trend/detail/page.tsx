@@ -193,7 +193,7 @@ function Lists({ report }: { report: Report }) {
       </div>
       <Table headers={["学生", "班级", "科目", "连续次数", "逐次成绩"]} sortable={{ index: 3, asc: failureAsc, toggle: () => setFailureAsc(!failureAsc) }}
         rows={failures.map((row) => [row.name, row.class_name, label, row.count,
-          <button type="button" className={styles.textButton} aria-label={`查看${row.name}${label}连续不及格成绩`} onClick={() => setEvidence(row)}>查看详情</button>])} />
+          <button key="evidence" type="button" className={styles.textButton} aria-label={`查看${row.name}${label}连续不及格成绩`} onClick={() => setEvidence(row)}>查看详情</button>])} />
     </Panel>
     <dialog ref={dialog} className={styles.dialog} aria-labelledby="trend-evidence-title" onClose={() => setEvidence(undefined)}>
       {evidence && <><div className={styles.detailBar}><h3 id="trend-evidence-title">{evidence.name} · {label} · 连续 {evidence.count} 次不及格</h3>
