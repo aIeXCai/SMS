@@ -27,27 +27,24 @@ async function proxy(req: NextRequest) {
   const url = `${DJANGO_API}${path}${req.nextUrl.search}`;
 
   try {
-    const headers: Record<string, string> = {};
-    req.headers.forEach((value, key) => {
-      if (!['host', 'connection'].includes(key.toLowerCase())) {
-        headers[key] = value;
-      }
-    });
+    const headers = new Headers();
+    for (const name of ['accept', 'authorization', 'content-type', 'cookie', 'x-csrftoken']) {
+      const value = req.headers.get(name);
+      if (value !== null) headers.set(name, value);
+    }
 
-    const body = ['GET', 'HEAD'].includes(req.method) ? undefined : await req.text();
+    const body = ['GET', 'HEAD'].includes(req.method) ? undefined : await req.arrayBuffer();
+    const backendRes = await fetch(url, { method: req.method, headers, body });
 
-    const backendRes = await fetch(url, {
-      method: req.method,
-      headers,
-      body,
-    });
+    const responseHeaders = new Headers();
+    for (const name of ['content-type', 'content-disposition']) {
+      const value = backendRes.headers.get(name);
+      if (value !== null) responseHeaders.set(name, value);
+    }
 
-    const data = await backendRes.text();
-    const contentType = backendRes.headers.get('content-type') || 'application/json';
-
-    return new NextResponse(data, {
+    return new NextResponse(backendRes.body, {
       status: backendRes.status,
-      headers: { 'content-type': contentType },
+      headers: responseHeaders,
     });
   } catch {
     return NextResponse.json({ error: 'proxy_error' }, { status: 502 });
