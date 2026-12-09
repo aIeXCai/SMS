@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from ..models import Exam, FilterResultSnapshot, SavedFilterRule, Score, Student
 from ..serializers import FilterResultSnapshotSerializer, SavedFilterRuleSerializer
 from ..services import AdvancedFilterService, FilterComparisonService
+from ..services.class_snapshot import effective_score, exam_subjects, exam_values
 from school_management.users.permissions import IsAdminOrGradeManagerOrStaff
 
 
@@ -54,8 +55,14 @@ def _get_condition_rank_map(exam_id: int, condition: dict, student_ids: list[int
 
 def _get_condition_score_map(exam_id: int, condition: dict, student_ids: list[int]) -> dict[int, float]:
     subject = condition.get('subject')
+    exam = Exam.objects.filter(pk=exam_id).first()
+    if exam is None:
+        return {}
 
     if subject == 'total':
+        if exam.rules_snapshot:
+            _, totals = exam_values(exam, student_ids, exam_subjects(exam))
+            return {pk: float(value) for pk, value in totals.items()}
         rows = (
             Score.objects.filter(exam_id=exam_id, student_id__in=student_ids)
             .values('student_id')
@@ -72,9 +79,9 @@ def _get_condition_score_map(exam_id: int, condition: dict, student_ids: list[in
         )
 
     return {
-        row['student_id']: float(row['score_value'])
+        row['student_id']: float(value)
         for row in rows
-        if row.get('score_value') is not None
+        if (value := effective_score(exam, row['score_value'])) is not None
     }
 
 

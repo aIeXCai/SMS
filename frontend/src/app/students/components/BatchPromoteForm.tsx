@@ -5,9 +5,8 @@ interface Props {
   gradeLevelChoices: string[];
   targetGradeLevel: string;
   currentGradeLevel: string;
-  autoCreateClasses: boolean;
   isSubmitting: boolean;
-  onChange: (e: React.ChangeEvent<HTMLSelectElement | HTMLInputElement>) => void;
+  onChange: (e: React.ChangeEvent<HTMLSelectElement>) => void;
   onSubmit: (e: React.FormEvent) => void;
   onCancel: () => void;
 }
@@ -17,7 +16,6 @@ export default function BatchPromoteForm({
   gradeLevelChoices,
   targetGradeLevel,
   currentGradeLevel,
-  autoCreateClasses,
   isSubmitting,
   onChange,
   onSubmit,
@@ -58,7 +56,7 @@ export default function BatchPromoteForm({
           </div>
           <h6 className="text-green-600 font-bold mb-2">操作说明</h6>
           <p className="mb-0 text-gray-500">
-            升年级操作将自动为学生分配到对应年级的班级。如果目标班级不存在，系统将自动创建新班级。
+            请按整班选择未毕业学生。升年级后，原班级的当前年级会更新，入学届别和班号保持原样。
           </p>
         </div>
 
@@ -72,8 +70,7 @@ export default function BatchPromoteForm({
             <i className="fas fa-exclamation-triangle mr-2"></i>重要提示
           </h6>
           <ul className="mb-0 text-gray-500 list-none p-0 text-left">
-            <li><i className="fas fa-check text-yellow-600 mr-2"></i>升年级操作将修改学生所属班级信息</li>
-            <li><i className="fas fa-check text-yellow-600 mr-2"></i>如果目标班级不存在，系统可能会自动创建</li>
+            <li><i className="fas fa-check text-yellow-600 mr-2"></i>未选齐的班级会被跳过</li>
             <li><i className="fas fa-check text-yellow-600 mr-2"></i>此操作执行后不可撤销，请谨慎操作</li>
           </ul>
         </div>
@@ -120,30 +117,6 @@ export default function BatchPromoteForm({
             </select>
             <div className="form-text">
               <i className="fas fa-info-circle mr-1"></i>如果设置，只有属于此年级的选中学生才会被升级
-            </div>
-          </div>
-
-          {/* Auto-create classes toggle */}
-          <div className="form-group-custom mt-4">
-            <div className="form-switch flex items-center">
-              <div className="mr-3">
-                <input
-                  type="checkbox"
-                  className="form-check-input ml-0"
-                  name="auto_create_classes"
-                  id="auto_create_classes"
-                  checked={autoCreateClasses}
-                  onChange={onChange}
-                />
-              </div>
-              <div>
-                <label className="font-medium mb-0 text-sm text-gray-700" htmlFor="auto_create_classes">
-                  <i className="fas fa-plus-circle mr-2 text-green-600"></i>自动创建缺失的目标班级
-                </label>
-                <div className="form-text mt-1">
-                  <i className="fas fa-info-circle mr-1"></i>例如：某生原为&ldquo;一年级1班&rdquo;，如勾选此项，在目标年级找不到&ldquo;1班&rdquo;时会自动创建&ldquo;{targetGradeLevel || '目标年级'}1班&rdquo;
-                </div>
-              </div>
             </div>
           </div>
 

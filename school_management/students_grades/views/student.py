@@ -20,9 +20,9 @@ from ..models.student import (
     STATUS_CHOICES,
     GRADE_LEVEL_CHOICES,
     CLASS_NAME_CHOICES,
-    COHORT_CHOICES,
 )
 from ..serializers import StudentSerializer
+from ..services.teaching_choices import teaching_choices
 from ..tasks import update_all_rankings_async
 
 class StudentViewSet(viewsets.ModelViewSet):
@@ -153,6 +153,11 @@ class StudentViewSet(viewsets.ModelViewSet):
         active_students = all_students.filter(status='在读').count()
         graduated_students = all_students.filter(status='毕业').count()
         suspended_students = all_students.filter(status='休学').count()
+        configured = teaching_choices(request.user)
+        configured_grades = {
+            option['grade_level']
+            for options in configured['grades_by_year'].values() for option in options
+        }
 
         return Response({
             'total_students': total_students,
@@ -160,8 +165,8 @@ class StudentViewSet(viewsets.ModelViewSet):
             'graduated_students': graduated_students,
             'suspended_students': suspended_students,
             'status_choices': [c[0] for c in STATUS_CHOICES],
-            'grade_level_choices': [c[0] for c in GRADE_LEVEL_CHOICES],  # deprecated
-            'cohort_choices': [c[0] for c in COHORT_CHOICES],
+            'grade_level_choices': [code for code, _ in GRADE_LEVEL_CHOICES if code in configured_grades],
+            'cohort_choices': [option['value'] for option in configured['grade_levels']],
             'class_name_choices': [c[0] for c in CLASS_NAME_CHOICES],
         })
 
@@ -173,21 +178,20 @@ class StudentViewSet(viewsets.ModelViewSet):
         期望 payload:
         {
             "student_ids": [1, 2, 3],
-            "target_grade_level": "二年级",
-            "current_grade_level": "(可选)一年级",
-            "auto_create_classes": true
+            "target_grade_level": "初三",
+            "current_grade_level": "初二"
         }
         """
-        from django.db import transaction
         student_ids = request.data.get('student_ids', [])
         target_grade = request.data.get('target_grade_level')
         from_grade = request.data.get('current_grade_level')
-        auto_create = request.data.get('auto_create_classes', False)
 
         if not student_ids:
             return Response({"success": False, "message": "未选择任何学生"}, status=400)
         if not target_grade:
             return Response({"success": False, "message": "请选择目标年级"}, status=400)
+        if target_grade not in dict(GRADE_LEVEL_CHOICES):
+            return Response({"success": False, "message": "目标年级无效"}, status=400)
         if from_grade and from_grade == target_grade:
             return Response({"success": False, "message": "目标年级不能与当前年级相同"}, status=400)
 
@@ -197,34 +201,33 @@ class StudentViewSet(viewsets.ModelViewSet):
         with transaction.atomic():
             students = Student.objects.filter(pk__in=student_ids)
             if from_grade:
-                students = students.filter(current_class__grade_level=from_grade)
+                students = students.filter(grade_level=from_grade)
 
-            for student in students:
-                try:
-                    current_class = student.current_class
-                    if current_class:
-                        target_class_obj = Class.objects.filter(
-                            class_name=current_class.class_name,
-                            grade_level=target_grade
-                        ).first()
+            student_ids_by_class = {}
+            for student_id, class_id in students.values_list('pk', 'current_class_id'):
+                student_ids_by_class.setdefault(class_id, []).append(student_id)
+            if student_ids_by_class.pop(None, []):
+                errors.append("部分学生当前无班级，已跳过。")
 
-                        if not target_class_obj and auto_create:
-                            target_class_obj = Class.objects.create(
-                                class_name=current_class.class_name,
-                                grade_level=target_grade
-                            )
-
-                        if target_class_obj:
-                            student.current_class = target_class_obj
-                            student.grade_level = target_grade
-                            student.save()
-                            updated_count += 1
-                        else:
-                            errors.append(f"学生 {student.name} 所在的班级在目标年级中不存在，且未开启自动创建。")
-                    else:
-                        errors.append(f"学生 {student.name} 当前无班级，跳过。")
-                except Exception as e:
-                    errors.append(f"学生 {student.name} 失败: {str(e)}")
+            classes = Class.objects.select_for_update().filter(pk__in=student_ids_by_class).order_by('pk')
+            for classroom in classes:
+                selected_ids = student_ids_by_class[classroom.pk]
+                members = Student.objects.filter(current_class=classroom)
+                selected = members.filter(pk__in=selected_ids)
+                label = f"{classroom.cohort or classroom.grade_level}{classroom.class_name}"
+                if members.exclude(cohort__isnull=True).exclude(cohort='').exclude(cohort=classroom.cohort).exists():
+                    errors.append(f"{label} 存在学生届别与班级届别不一致，请先核对分班。")
+                    continue
+                if classroom.grade_level[:1] != target_grade[:1]:
+                    errors.append(f"{label} 不能跨学段升年级。")
+                    continue
+                if classroom.grade_level != target_grade:
+                    if members.exclude(status='毕业').exclude(pk__in=selected_ids).exists():
+                        errors.append(f"{label} 还有未选中的未毕业学生，请按整班选择。")
+                        continue
+                    classroom.grade_level = target_grade
+                    classroom.save(update_fields=['grade_level'])
+                updated_count += selected.exclude(grade_level=target_grade).update(grade_level=target_grade)
 
         return Response({
             "success": updated_count > 0,
@@ -457,35 +460,48 @@ class StudentViewSet(viewsets.ModelViewSet):
 
                         # grade_level 直接从 Excel 读取（传统格式如"初一"）
                         # cohort = section + cohort_year + "级"（如"初中2024级"）
+                        if bool(section) != bool(cohort_year):
+                            raise ValueError("学段和届别年份须一起填写")
                         if section and cohort_year:
                             cohort_year_str = str(cohort_year).strip()
+                            if section not in ('初中', '高中') or len(cohort_year_str) != 4 or not cohort_year_str.isdecimal():
+                                raise ValueError("请填写有效学段和四位届别年份")
                             cohort_value = f"{section}{cohort_year_str}级"
                             student_data['cohort'] = cohort_value
 
                         if class_name:
-                            # 使用 grade_level + class_name 作为查找键，确保正确匹配
-                            try:
-                                current_class_obj, created = Class.objects.get_or_create(
-                                    grade_level=student_data.get('grade_level', ''),
-                                    class_name=class_name,
-                                    defaults={
-                                        'grade_level': student_data.get('grade_level', ''),
-                                        'cohort': student_data.get('cohort', '')
-                                    }
+                            existing = (
+                                Student.objects.select_related('current_class')
+                                .filter(student_id=student_data['student_id'])
+                                .first()
+                            )
+                            cohort = student_data.get('cohort')
+                            if not cohort and existing:
+                                cohort = existing.cohort or (existing.current_class.cohort if existing.current_class else None)
+                            grade = student_data.get('grade_level') or (existing.grade_level if existing else None)
+                            if grade not in dict(GRADE_LEVEL_CHOICES):
+                                raise ValueError("请填写有效年级")
+                            if cohort:
+                                if not cohort.startswith('初中' if grade.startswith('初') else '高中'):
+                                    raise ValueError("届别与年级的学段不一致")
+                                student_data['cohort'] = cohort
+                                current_class_obj, created = Class.objects.select_for_update().get_or_create(
+                                    cohort=cohort, class_name=class_name, defaults={'grade_level': grade}
                                 )
-                                # 如果已存在但 cohort 为空，自动补全 cohort
-                                if not created and not current_class_obj.cohort and student_data.get('cohort'):
-                                    current_class_obj.cohort = student_data.get('cohort')
-                                    current_class_obj.save(update_fields=['cohort'])
-                                    warning_messages.append(
-                                        f"第 {row_idx} 行：班级 {student_data.get('grade_level', '')}{class_name} 的 cohort 已自动补全为 {student_data.get('cohort')}"
-                                    )
-                                if created:
-                                    success_messages.append(f"自动创建班级：{student_data.get('grade_level', '')}{class_name}")
-                            except Exception as e:
-                                raise ValueError(f"班级创建/查找失败: {e}")
-
-                        student_data['current_class'] = current_class_obj
+                                if current_class_obj.grade_level != grade:
+                                    if Student.objects.filter(current_class=current_class_obj).exclude(status='毕业').exists():
+                                        raise ValueError("同届同名班级的当前年级不同，请先对该班整班升年级")
+                                    current_class_obj.grade_level = grade
+                                    current_class_obj.save(update_fields=['grade_level'])
+                            else:
+                                legacy_classes = Class.objects.filter(cohort__isnull=True) | Class.objects.filter(cohort='')
+                                current_class_obj, created = legacy_classes.get_or_create(
+                                    grade_level=grade, class_name=class_name, defaults={'cohort': ''}
+                                )
+                            if created:
+                                success_messages.append(f"自动创建班级：{grade}{class_name}")
+                            student_data['grade_level'] = grade
+                            student_data['current_class'] = current_class_obj
 
                         student_id = student_data.get('student_id')
                         student_obj, created = Student.objects.update_or_create(

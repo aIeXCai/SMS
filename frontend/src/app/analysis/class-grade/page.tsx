@@ -4,6 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
+import { TrendingUp } from "lucide-react";
+import PageHeader from "@/components/ui/PageHeader";
+import "../analysis-entry.css";
 
 type ChoiceOption = { value: string; label: string };
 
@@ -12,23 +15,27 @@ type ExamItem = {
   name: string;
   academic_year: string;
   grade_level: string;
+  class_ids: number[] | null;
 };
 
 type ClassItem = {
   id: number;
-  grade_level: string;
   cohort: string;
   class_name: string;
+};
+
+type AnalysisOptions = {
+  academic_years: string[];
+  grades: { academic_year: string; cohort: string; grade_level: string }[];
+  exams: ExamItem[];
+  classes: ClassItem[];
 };
 
 export default function ClassGradeAnalysisEntryPage() {
   const { user, token, loading } = useAuth();
   const router = useRouter();
 
-  const [academicYears, setAcademicYears] = useState<ChoiceOption[]>([]);
-  const [gradeLevels, setGradeLevels] = useState<ChoiceOption[]>([]);
-  const [exams, setExams] = useState<ExamItem[]>([]);
-  const [allClasses, setAllClasses] = useState<ClassItem[]>([]);
+  const [options, setOptions] = useState<AnalysisOptions | null>(null);
 
   const [selectedAcademicYear, setSelectedAcademicYear] = useState("");
   const [selectedAcademicYearLabel, setSelectedAcademicYearLabel] = useState("请选择学年");
@@ -46,19 +53,25 @@ export default function ClassGradeAnalysisEntryPage() {
 
   const rootRef = useRef<HTMLDivElement | null>(null);
 
+  const gradeLevels: ChoiceOption[] = (options?.grades ?? [])
+    .filter((grade) => grade.academic_year === selectedAcademicYear)
+    .map((grade) => ({ value: grade.cohort, label: `${grade.grade_level} · ${grade.cohort}` }));
+
   const visibleExams = useMemo(() => {
     if (!selectedAcademicYear || !selectedGrade) return [];
-    return exams.filter(
+    return (options?.exams ?? []).filter(
       (exam) => exam.academic_year === selectedAcademicYear && exam.grade_level === selectedGrade
     );
-  }, [exams, selectedAcademicYear, selectedGrade]);
+  }, [options, selectedAcademicYear, selectedGrade]);
 
   const visibleClasses = useMemo(() => {
-    if (!selectedGrade) return allClasses;
-    return allClasses.filter((cls) => cls.cohort === selectedGrade);
-  }, [allClasses, selectedGrade]);
-
-  const allVisibleClassIds = useMemo(() => visibleClasses.map((cls) => String(cls.id)), [visibleClasses]);
+    const exam = visibleExams.find((item) => String(item.id) === selectedExam);
+    if (!exam) return [];
+    const classIds = exam.class_ids === null ? null : new Set(exam.class_ids);
+    return (options?.classes ?? [])
+      .filter((room) => room.cohort === selectedGrade && (classIds === null || classIds.has(room.id)))
+      .sort((a, b) => a.class_name.localeCompare(b.class_name, "zh-CN", { numeric: true }));
+  }, [options, visibleExams, selectedExam, selectedGrade]);
 
   useEffect(() => {
     if (!loading && !token) router.push("/login");
@@ -67,121 +80,15 @@ export default function ClassGradeAnalysisEntryPage() {
   useEffect(() => {
     if (!token) return;
 
-    const fetchData = async () => {
-      try {
-        setLoadError("");
-        const [examOptionsSettled, scoreOptionsSettled, examsSettled, classesSettled] = await Promise.allSettled([
-          api.get<{ academic_years?: ChoiceOption[]; grade_levels?: ChoiceOption[] }>('/exams/options/'),
-          api.get<{ academic_years?: ChoiceOption[]; grade_levels?: ChoiceOption[] }>('/scores/options/'),
-          api.get<ExamItem[] | { results?: ExamItem[] }>('/exams/', { page_size: '2000' }),
-          api.get<ClassItem[] | { results?: ClassItem[] }>('/classes/', { page_size: '2000' }),
-        ]);
-
-        type ParsedResult<T> = { ok: boolean; data: T | null };
-        const parseSettled = <T,>(settled: PromiseSettledResult<T>): ParsedResult<T> => {
-          if (settled.status !== "fulfilled") return { ok: false, data: null };
-          return { ok: true, data: settled.value };
-        };
-
-        const examOptionsParsed = parseSettled(examOptionsSettled);
-        const scoreOptionsParsed = parseSettled(scoreOptionsSettled);
-        const examsParsed = parseSettled(examsSettled);
-        const classesParsed = parseSettled(classesSettled);
-
-        let yearOptions: ChoiceOption[] = [];
-        let gradeOptions: ChoiceOption[] = [];
-
-        if (examOptionsParsed.ok && examOptionsParsed.data) {
-          const optionsData = examOptionsParsed.data;
-          yearOptions = (optionsData.academic_years as ChoiceOption[]) || [];
-          gradeOptions = (optionsData.grade_levels as ChoiceOption[]) || [];
-        }
-
-        if ((yearOptions.length === 0 || gradeOptions.length === 0) && scoreOptionsParsed.ok && scoreOptionsParsed.data) {
-          const scoreOptionsData = scoreOptionsParsed.data;
-          if (yearOptions.length === 0) yearOptions = (scoreOptionsData.academic_years as ChoiceOption[]) || [];
-          if (gradeOptions.length === 0) gradeOptions = (scoreOptionsData.grade_levels as ChoiceOption[]) || [];
-        }
-
-        const isRestricted = user?.role === "subject_teacher" || user?.role === "grade_manager";
-        const isSubjectTeacher = user?.role === "subject_teacher";
-        const teachingClasses = user?.teaching_classes || [];
-        const teachingClassIds = isSubjectTeacher && teachingClasses.length > 0
-          ? new Set(teachingClasses.map((c) => c.id))
-          : null;
-        const managedGradeLevel = user?.managed_grade || "";
-        const userGradeLevels = isSubjectTeacher && teachingClasses.length > 0
-          ? [...new Set(teachingClasses.map((c) => c.grade_level))]
-          : managedGradeLevel && isRestricted ? [managedGradeLevel] : [];
-
-        setAcademicYears(yearOptions);
-
-        let fetchedExamCount = 0;
-        let fetchedClassCount = 0;
-
-        if (examsParsed.ok && examsParsed.data) {
-          const examsData = examsParsed.data;
-          const examRows: ExamItem[] = Array.isArray(examsData) ? examsData : (examsData.results || []);
-          fetchedExamCount = examRows.length;
-          setExams(examRows);
-        } else {
-          setExams([]);
-        }
-
-        if (classesParsed.ok && classesParsed.data) {
-          const classesData = classesParsed.data;
-          const classRows: ClassItem[] = Array.isArray(classesData) ? classesData : (classesData.results || []);
-          fetchedClassCount = classRows.length;
-
-          const cohortToGradeLevel: Record<string, string> = {};
-          for (const c of classRows) {
-            if (c.grade_level && c.cohort) {
-              cohortToGradeLevel[c.cohort] = c.grade_level;
-            }
-          }
-
-          const filteredGradeOptions = userGradeLevels.length > 0
-            ? gradeOptions.filter((g) => userGradeLevels.includes(cohortToGradeLevel[g.value] || ''))
-            : gradeOptions;
-          setGradeLevels(filteredGradeOptions);
-
-          const sorted = [...classRows].sort((a, b) => {
-            if (a.grade_level !== b.grade_level) return a.grade_level.localeCompare(b.grade_level, "zh-CN");
-            const aNum = Number((a.class_name.match(/\d+/) || ["0"])[0]);
-            const bNum = Number((b.class_name.match(/\d+/) || ["0"])[0]);
-            return aNum - bNum;
-          });
-          const filteredSorted = teachingClassIds
-            ? sorted.filter((c) => teachingClassIds.has(c.id))
-            : sorted;
-          setAllClasses(filteredSorted);
-
-          if (userGradeLevels.length > 0) {
-            const gradeLevelValue = userGradeLevels[0];
-            const cohortValue = Object.entries(cohortToGradeLevel).find(([, gl]) => gl === gradeLevelValue)?.[0] || gradeLevelValue;
-            setSelectedGrade(cohortValue);
-            setSelectedGradeLabel(cohortValue);
-          }
-          if (teachingClassIds && filteredSorted.length > 0) {
-            setSelectedClasses(filteredSorted.map((c) => String(c.id)));
-          }
-        } else {
-          setAllClasses([]);
-        }
-
-        const allEmpty = yearOptions.length === 0 && gradeOptions.length === 0 && fetchedExamCount === 0 && fetchedClassCount === 0;
-
-        if (allEmpty) {
-          setLoadError("下拉数据加载失败：后端接口未返回可用数据，请检查 API 服务与数据。");
-        }
-      } catch (error) {
-        console.error("加载分析入口数据失败", error);
-        setLoadError("下拉数据加载失败，请稍后重试。");
-      }
-    };
-
-    fetchData();
-  }, [token, user]);
+    let cancelled = false;
+    setLoadError("");
+    api.get<AnalysisOptions>('/scores/class-analysis-options').then((data) => {
+      if (!cancelled) setOptions(data);
+    }).catch(() => {
+      if (!cancelled) setLoadError("筛选选项加载失败，请刷新后重试。");
+    });
+    return () => { cancelled = true; };
+  }, [token]);
 
   useEffect(() => {
     const onDocumentClick = (event: MouseEvent) => {
@@ -195,15 +102,6 @@ export default function ClassGradeAnalysisEntryPage() {
     document.addEventListener("click", onDocumentClick);
     return () => document.removeEventListener("click", onDocumentClick);
   }, []);
-
-  useEffect(() => {
-    if (selectedGrade) {
-      setSelectedClasses((prev) => {
-        if (prev.includes("all")) return prev;
-        return prev.filter((id) => allVisibleClassIds.includes(id));
-      });
-    }
-  }, [selectedGrade, allVisibleClassIds]);
 
   const closeAllDropdowns = () => {
     setShowAcademicYearDropdown(false);
@@ -219,18 +117,26 @@ export default function ClassGradeAnalysisEntryPage() {
 
   const handleSelectAcademicYear = (value: string, label: string) => {
     setSelectedAcademicYear(value); setSelectedAcademicYearLabel(label);
-    if (selectedExam) { setSelectedExam(""); setSelectedExamLabel("请选择考试"); }
+    if (value !== selectedAcademicYear) {
+      setSelectedGrade(""); setSelectedGradeLabel("请选择年级");
+      setSelectedExam(""); setSelectedExamLabel("请选择考试");
+      setSelectedClasses([]);
+    }
     closeAllDropdowns();
   };
 
   const handleSelectExam = (exam: ExamItem) => {
     setSelectedExam(String(exam.id)); setSelectedExamLabel(exam.name);
+    if (String(exam.id) !== selectedExam) setSelectedClasses([]);
     closeAllDropdowns();
   };
 
   const handleSelectGrade = (value: string, label: string) => {
     setSelectedGrade(value); setSelectedGradeLabel(label);
-    if (selectedExam) { setSelectedExam(""); setSelectedExamLabel("请选择考试"); }
+    if (value !== selectedGrade) {
+      setSelectedExam(""); setSelectedExamLabel("请选择考试");
+      setSelectedClasses([]);
+    }
     closeAllDropdowns();
   };
 
@@ -256,7 +162,7 @@ export default function ClassGradeAnalysisEntryPage() {
     return `已选择 ${selectedClasses.length} 个班级`;
   })();
 
-  const buttonEnabled = Boolean(selectedAcademicYear && selectedExam && selectedGrade);
+  const buttonEnabled = Boolean(selectedAcademicYear && selectedExam && selectedGrade && selectedClassCount);
 
   const validateForm = () => {
     if (!selectedAcademicYear || !selectedExam || !selectedGrade) {
@@ -294,19 +200,10 @@ export default function ClassGradeAnalysisEntryPage() {
   if (!user && !token) return null;
 
   return (
-    <div ref={rootRef}>
-      <div className="page-header">
-        <div className="w-full px-4 mx-auto max-w-[1400px]">
-          <div className="flex flex-wrap items-center">
-            <div className="w-full md:w-2/3">
-              <h1><i className="fas fa-chart-line mr-3"></i>成绩分析</h1>
-              <p className="mb-0 opacity-75">针对单班级、多班级以及年级的成绩分析</p>
-            </div>
-          </div>
-        </div>
-      </div>
+    <div className="ui-page" ref={rootRef}>
+      <PageHeader title="成绩分析" description="针对单班级、多班级以及年级的成绩分析" icon={TrendingUp} />
 
-      <div className="w-full px-4 mx-auto max-w-[1400px]">
+      <div className="w-full">
         {loadError && (
           <div className="bg-red-50 border border-red-200 text-red-800 p-4 rounded mb-4" role="alert">
             <i className="fas fa-exclamation-circle mr-2"></i>{loadError}
@@ -327,10 +224,11 @@ export default function ClassGradeAnalysisEntryPage() {
                         <span>{selectedAcademicYearLabel}</span>
                         <i className="fas fa-chevron-down class-dropdown-arrow"></i>
                       </button>
-                      <div className={`class-dropdown-menu ${showAcademicYearDropdown ? "show" : ""}`}>
-                        {academicYears.filter((year) => year.value).map((year) => (
-                          <button key={year.value} type="button" className="class-dropdown-item" onClick={() => handleSelectAcademicYear(year.value, year.label)}>
-                            <i className="fas fa-calendar mr-2"></i>{year.label}
+                      <div className={`class-dropdown-menu ${showAcademicYearDropdown ? "show" : ""}`} hidden={!showAcademicYearDropdown}>
+                        {options?.academic_years.length === 0 && <div className="class-dropdown-item text-gray-500">教学设置中尚未创建学年</div>}
+                        {options?.academic_years.map((year) => (
+                          <button key={year} type="button" className="class-dropdown-item" onClick={() => handleSelectAcademicYear(year, year)}>
+                            <i className="fas fa-calendar mr-2"></i>{year}
                           </button>
                         ))}
                       </div>
@@ -346,8 +244,9 @@ export default function ClassGradeAnalysisEntryPage() {
                         <span>{selectedGradeLabel}</span>
                         <i className="fas fa-chevron-down class-dropdown-arrow"></i>
                       </button>
-                      <div className={`class-dropdown-menu ${showGradeDropdown ? "show" : ""}`}>
-                        {gradeLevels.filter((grade) => grade.value).map((grade) => (
+                      <div className={`class-dropdown-menu ${showGradeDropdown ? "show" : ""}`} hidden={!showGradeDropdown}>
+                        {!gradeLevels.length && <div className="class-dropdown-item text-gray-500">{selectedAcademicYear ? "该学年暂无可选年级" : "请先选择学年"}</div>}
+                        {gradeLevels.map((grade) => (
                           <button key={grade.value} type="button" className="class-dropdown-item" onClick={() => handleSelectGrade(grade.value, grade.label)}>
                             <i className="fas fa-graduation-cap mr-2"></i>{grade.label}
                           </button>
@@ -365,7 +264,7 @@ export default function ClassGradeAnalysisEntryPage() {
                         <span>{selectedExamLabel}</span>
                         <i className="fas fa-chevron-down class-dropdown-arrow"></i>
                       </button>
-                      <div className={`class-dropdown-menu ${showExamDropdown ? "show" : ""}`}>
+                      <div className={`class-dropdown-menu ${showExamDropdown ? "show" : ""}`} hidden={!showExamDropdown}>
                         {!selectedAcademicYear || !selectedGrade ? (
                           <div className="class-dropdown-item text-gray-500">请先选择学年和年级</div>
                         ) : visibleExams.length === 0 ? (
@@ -391,21 +290,20 @@ export default function ClassGradeAnalysisEntryPage() {
                           <span>{classDropdownText}</span>
                           <i className="fas fa-chevron-down class-dropdown-arrow"></i>
                         </button>
-                        <div className={`class-dropdown-menu ${showClassDropdown ? "show" : ""}`}>
+                        <div className={`class-dropdown-menu ${showClassDropdown ? "show" : ""}`} hidden={!showClassDropdown}>
                           <div className="class-dropdown-header">
                             <small className="text-gray-500"> (<span>{selectedClassCount}</span> 个已选择)</small>
                           </div>
-                          {user?.role !== "subject_teacher" && (
+                          {!visibleClasses.length && <div className="class-dropdown-item text-gray-500">{selectedExam ? "该考试暂无可选班级" : "请先选择考试"}</div>}
+                          {visibleClasses.length > 0 && user?.role !== "subject_teacher" && (
                             <label className="class-dropdown-item">
                               <input type="checkbox" className="rounded border-gray-300 mr-2" checked={selectedClasses.includes("all")} onChange={(event) => handleToggleAllClasses(event.target.checked)} />
                               <span className="text-sm text-gray-700">所有班级</span>
                             </label>
                           )}
-                          {allClasses.map((cls) => {
-                            const isVisible = !selectedGrade || cls.cohort === selectedGrade;
-                            if (!isVisible) return null;
+                          {visibleClasses.map((cls) => {
                             const classId = String(cls.id);
-                            const classText = `${cls.cohort}${cls.class_name}`;
+                            const classText = cls.class_name;
                             return (
                               <label key={cls.id} className="class-dropdown-item">
                                 <input type="checkbox" className="rounded border-gray-300 mr-2" checked={!selectedClasses.includes("all") && selectedClasses.includes(classId)} onChange={(event) => handleToggleClass(classId, cls.cohort, event.target.checked)} />
@@ -463,33 +361,6 @@ export default function ClassGradeAnalysisEntryPage() {
         </div>
       </div>
 
-      {/* kept because: page-header gradient, filter-card styles, analysis-card hover/transition, class-dropdown custom component, tips-alert gradient, reveal-card animation */}
-      <style jsx global>{`
-        .page-header { background: rgb(1, 135, 108); color: white; padding: 2rem 0; margin-bottom: 2rem; border-radius: 10px; }
-        .filter-card { border: none; box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1); border-radius: 10px; margin-bottom: 2rem; background: white; overflow: hidden; }
-        .filter-card-header { background: #f8f9fa; border-bottom: 1px solid #dee2e6; border-radius: 10px 10px 0 0; padding: 1rem 1.5rem; }
-        .analysis-card { border: none; box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1); border-radius: 15px; transition: all 0.3s ease; height: 100%; overflow: hidden; background: white; }
-        .analysis-card:hover { transform: translateY(-5px); box-shadow: 0 8px 25px rgba(0, 0, 0, 0.15); }
-        .analysis-card-body { padding: 2rem; text-align: center; }
-        .analysis-card-title { font-size: 1.25rem; font-weight: 600; margin-bottom: 1rem; color: #212529; }
-        .analysis-card-text { color: #6c757d; margin-bottom: 1.5rem; line-height: 1.6; }
-        .analysis-card.class-analysis { border-left: 4px solid #007bff; }
-        .analysis-icon { font-size: 3rem; margin-bottom: 1rem; opacity: 0.8; color: #007bff; }
-        .class-dropdown { position: relative; width: 100%; color: #495057; }
-        .class-dropdown-toggle { width: 100%; padding: 0.75rem 1rem; border: 1px solid #ced4da; border-radius: 0.5rem; background-color: #fff; cursor: pointer; display: flex; justify-content: space-between; align-items: center; transition: all 0.3s ease; }
-        .class-dropdown-toggle:hover, .class-dropdown-toggle.active { border-color: #007bff; box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25); }
-        .class-dropdown-arrow { transition: transform 0.3s ease; color: #6c757d; }
-        .class-dropdown-toggle.active .class-dropdown-arrow { transform: rotate(180deg); }
-        .class-dropdown-menu { position: absolute; top: 100%; left: 0; right: 0; background: white; border: 1px solid #ced4da; border-radius: 0.5rem; box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1); z-index: 1000; max-height: 250px; overflow-y: auto; display: none; margin-top: 2px; }
-        .class-dropdown-menu.show { display: block; }
-        .class-dropdown-header { padding: 0.75rem 1rem; border-bottom: 1px solid #e9ecef; background-color: #f8f9fa; }
-        .class-dropdown-item { width: 100%; border: none; background: transparent; padding: 0.5rem 1rem; cursor: pointer; transition: background-color 0.2s ease; display: flex; align-items: center; text-align: left; font-size: inherit; color: inherit; margin: 0; }
-        .class-dropdown-item:hover { background-color: #f8f9fa; }
-        .tips-alert { background: linear-gradient(135deg, #e8f5e8 0%, #c8e6c9 100%); border-radius: 12px; padding: 1rem; margin-bottom: 1.5rem; }
-        .reveal-card { opacity: 0; transform: translateY(20px); animation: cardReveal 0.5s ease forwards; }
-        @keyframes cardReveal { to { opacity: 1; transform: translateY(0); } }
-        @media (max-width: 768px) { .page-header { padding: 1rem 0; margin-bottom: 1rem; } .analysis-card-body { padding: 1.5rem; } .class-dropdown-menu { max-height: 200px; } }
-      `}</style>
     </div>
   );
 }

@@ -1,6 +1,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import StudentAnalysisDetailPage from "./page";
+import { gradeRankRange } from "./components/StudentTrendChart";
+
+it("zooms in on selected grade ranks without cutting off points", () => {
+  expect(gradeRankRange([467, null, 519, 508, 536])).toEqual({ min: 440, max: 560 });
+  expect(gradeRankRange([1, 1])).toEqual({ min: 1, max: 4 });
+  expect(gradeRankRange([null])).toEqual({ min: 1 });
+});
 
 const pushMock = vi.fn();
 
@@ -19,11 +26,16 @@ vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ token: "mock-token", loading: false }),
 }));
 
-vi.mock("@/lib/chart", () => ({
-  default: class MockChart {
-    destroy() {}
-  },
-}));
+// 只替换 Chart 构造器，配色常量等保持真实导出（图表组件依赖这些常量）
+vi.mock("@/lib/chart", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/chart")>();
+  return {
+    ...actual,
+    default: class MockChart {
+      destroy() {}
+    },
+  };
+});
 
 const baseAnalysisPayload = {
   success: true,
@@ -99,17 +111,31 @@ describe("StudentAnalysisDetail export", () => {
   it("点击导出按钮后调用导出接口并显示成功提示", async () => {
     render(<StudentAnalysisDetailPage />);
 
-    const exportButton = await screen.findByRole("button", { name: /导出个人报告/ });
+    const exportButton = await screen.findByRole("button", { name: "导出本次考试 Excel" });
     fireEvent.click(exportButton);
 
     await waitFor(() => {
       expect(global.fetch).toHaveBeenCalledWith(
-        expect.stringContaining("/api/scores/student-analysis-report-export?student_id=1"),
+        expect.stringContaining("/api/scores/student-analysis-report-export?student_id=1&mode=current&selected_exam_id=1"),
         expect.any(Object),
       );
     });
 
     expect(await screen.findByText("导出成功，文件已开始下载。")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "导出历次考试 Excel" }));
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(
+      expect.stringContaining("/api/scores/student-analysis-report-export?student_id=1&mode=history"),
+      expect.any(Object),
+    ));
+  });
+
+  it("renders the offline report sections and keeps the current exam selector", async () => {
+    render(<StudentAnalysisDetailPage />);
+    for (const name of ["本次考试分析", "单科排名贡献分析", "学科得分率对照", "优势与薄弱科目", "各科成绩与名次明细",
+      "本次科目相对位置", "历次考试分析", "历次变化摘要", "排名趋势分析", "历次成绩汇总与评价趋势", "学生详细成绩数据"]) {
+      expect(await screen.findByRole("heading", { name })).toBeInTheDocument();
+    }
+    expect(screen.getByRole("option", { name: "2025-11-20 · 期中" })).toBeInTheDocument();
   });
 
   it("导出请求进行中按钮展示导出中并禁用", async () => {
@@ -131,7 +157,7 @@ describe("StudentAnalysisDetail export", () => {
     }) as unknown as typeof fetch;
 
     render(<StudentAnalysisDetailPage />);
-    const exportButton = await screen.findByRole("button", { name: /导出个人报告/ });
+    const exportButton = await screen.findByRole("button", { name: "导出历次考试 Excel" });
     fireEvent.click(exportButton);
 
     await waitFor(() => {
@@ -147,7 +173,7 @@ describe("StudentAnalysisDetail export", () => {
     }
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: /导出个人报告/ })).not.toBeDisabled();
+      expect(screen.getByRole("button", { name: "导出历次考试 Excel" })).not.toBeDisabled();
     });
   });
 });

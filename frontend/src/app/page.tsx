@@ -128,7 +128,7 @@ export default function DashboardPage() {
           : "教辅人员";
 
   return (
-    <div className="workspace-home">
+    <div className="ui-page workspace-home">
       <HeroPanel
         displayName={displayName}
         roleTitle={roleTitle}

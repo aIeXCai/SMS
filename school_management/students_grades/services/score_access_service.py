@@ -1,5 +1,6 @@
 from ..models.score import Score
 from ..models.student import Class
+from ..models.teaching import managed_cohort_for
 
 
 class ScoreAccessService:
@@ -19,7 +20,9 @@ class ScoreAccessService:
             managed_grade = getattr(user, "managed_grade", None)
             if not managed_grade:
                 return []
-            return list(Class.objects.filter(grade_level=managed_grade).values_list("id", flat=True))
+            cohort = managed_cohort_for(user)
+            classes = Class.objects.filter(cohort=cohort) if cohort else Class.objects.filter(grade_level=managed_grade)
+            return list(classes.values_list("id", flat=True))
 
         if role == "subject_teacher":
             return list(user.teaching_classes.values_list("id", flat=True))

@@ -1,5 +1,7 @@
 "use client";
 
+import { ChartBar, FileSpreadsheet, Search, SearchX } from "lucide-react";
+import EmptyState from "@/components/ui/EmptyState";
 import type { ScoreRow } from "../types";
 
 interface Props {
@@ -47,14 +49,18 @@ export default function QueryResultsTable({
 
   if (rows.length === 0) {
     return (
-      <div className="empty-state">
-        <i className="fas fa-search"></i>
-        <h4 className="mt-3">暂无查询结果</h4>
-        <p className="text-gray-500">请设置查询条件后点击查询按钮，或者调整查询条件重新搜索</p>
-        <button type="button" className="app-btn-primary mt-3" onClick={onQuery}>
-          <i className="fas fa-search mr-2"></i>开始查询
-        </button>
-      </div>
+      <EmptyState
+        icon={SearchX}
+        title="暂无查询结果"
+        description="请设置查询条件后点击查询按钮，或者调整查询条件重新搜索"
+      >
+        <div className="ui-empty__extra">
+          <button type="button" className="ui-btn ui-btn--primary" onClick={onQuery}>
+            <Search size={15} strokeWidth={2.4} aria-hidden />
+            开始查询
+          </button>
+        </div>
+      </EmptyState>
     );
   }
 
@@ -63,18 +69,19 @@ export default function QueryResultsTable({
       <div className="stats-summary">
         <div className="flex flex-wrap items-center">
           <div className="shrink-0">
-            <div className="stats-icon"><i className="fas fa-chart-bar"></i></div>
+            <span className="stats-icon"><ChartBar size={20} strokeWidth={2} aria-hidden /></span>
           </div>
           <div className="flex-1">
-            <h5 className="mb-1">查询统计</h5>
-            <p className="mb-0">
-              共找到 <strong className="text-blue-600">{totalCount}</strong> 条记录
+            <h5 className="mb-1 text-[0.92rem] font-bold text-[var(--ui-ink)]">查询统计</h5>
+            <p className="mb-0 text-[0.82rem] text-[var(--ui-ink-3)]">
+              共找到 <strong className="text-[var(--ui-brand)]">{totalCount}</strong> 条记录
               {numPages > 1 ? <>（当前显示第 <strong>{startIndex}</strong> - <strong>{endIndex}</strong> 条）</> : null}
             </p>
           </div>
           <div className="shrink-0">
-            <button type="button" className="app-btn-primary" onClick={onExport}>
-              <i className="fas fa-file-excel mr-1"></i>导出Excel
+            <button type="button" className="ui-btn ui-btn--primary" onClick={onExport}>
+              <FileSpreadsheet size={15} strokeWidth={2.2} aria-hidden />
+              导出 Excel
             </button>
           </div>
         </div>

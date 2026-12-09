@@ -59,6 +59,7 @@ class Class(models.Model):
         db_index=True
     )
     class_name = models.CharField(max_length=20, choices=CLASS_NAME_CHOICES, verbose_name="班级名称") # 例如 '1班', '2班'
+    active = models.BooleanField(default=True)
     # full_class_name 可以在 Model 方法中生成，無需單獨儲存
     homeroom_teacher = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="班主任")
     # 任课老师：多个老师可在一个班授课

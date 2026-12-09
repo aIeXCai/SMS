@@ -20,7 +20,6 @@ describe("ScoreWorkbench", () => {
         onImportClick={vi.fn()}
       />
     );
-    expect(screen.getByText("成绩管理")).toBeInTheDocument();
     expect(screen.getByText(/只读/)).toBeInTheDocument();
     // Should NOT render action buttons
     expect(screen.queryByText("手动新增成绩")).not.toBeInTheDocument();
@@ -39,8 +38,7 @@ describe("ScoreWorkbench", () => {
     expect(screen.getByText("暂未找到成绩记录")).toBeInTheDocument();
     // Three cards
     expect(screen.getByText("录入成绩")).toBeInTheDocument();
-    const importElements = screen.getAllByText("批量导入");
-    expect(importElements.length).toBeGreaterThanOrEqual(2); // header button + card
+    expect(screen.getByText("批量导入")).toBeInTheDocument();
     expect(screen.getByText("查看进度")).toBeInTheDocument();
   });
 
@@ -78,22 +76,8 @@ describe("ScoreWorkbench", () => {
         onImportClick={onImportClick}
       />
     );
-    // The batch import card button (second occurrence, index 1 — first is header button)
-    const importButtons = screen.getAllByText("批量导入");
-    await user.click(importButtons[1]);
+    await user.click(screen.getByRole("button", { name: /选择文件/ }));
     expect(onImportClick).toHaveBeenCalledTimes(1);
   });
 
-  it("renders action buttons in header", () => {
-    render(
-      <ScoreWorkbench
-        canScoreWrite={true}
-        isGradeManager={false}
-        onImportClick={vi.fn()}
-      />
-    );
-    expect(screen.getByText("手动新增成绩")).toBeInTheDocument();
-    const addLink = screen.getByText("手动新增成绩").closest("a");
-    expect(addLink).toHaveAttribute("href", "/scores/add");
-  });
 });

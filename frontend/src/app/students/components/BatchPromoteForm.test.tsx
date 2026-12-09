@@ -9,7 +9,6 @@ describe("BatchPromoteForm", () => {
     gradeLevelChoices: ["一年级", "二年级", "三年级"],
     targetGradeLevel: "二年级",
     currentGradeLevel: "",
-    autoCreateClasses: false,
     isSubmitting: false,
     onChange: vi.fn(),
     onSubmit: vi.fn((e) => e.preventDefault()),
@@ -37,10 +36,9 @@ describe("BatchPromoteForm", () => {
     expect(screen.getByText("不限定（全部选中学生均执行）")).toBeInTheDocument();
   });
 
-  it("renders auto-create classes toggle", () => {
-    render(<BatchPromoteForm {...baseProps({ autoCreateClasses: true })} />);
-    const checkbox = screen.getByRole("checkbox") as HTMLInputElement;
-    expect(checkbox.checked).toBe(true);
+  it("explains that partially selected classes are skipped", () => {
+    render(<BatchPromoteForm {...baseProps()} />);
+    expect(screen.getByText("未选齐的班级会被跳过")).toBeInTheDocument();
   });
 
   it("renders operation instructions", () => {

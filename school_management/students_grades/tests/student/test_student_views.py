@@ -40,7 +40,7 @@ class StudentApiContractSmokeTests(TestCase):
         )
 
     def test_students_list_api_returns_collection_shape(self):
-        resp = self.client.get('/api/students/')
+        resp = self.client.get('/api/students')
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
 
@@ -63,7 +63,7 @@ class StudentApiContractSmokeTests(TestCase):
         }
 
         resp = self.client.post(
-            '/api/students/',
+            '/api/students',
             data=json.dumps(payload),
             content_type='application/json',
         )
@@ -76,7 +76,7 @@ class StudentApiContractSmokeTests(TestCase):
     def test_batch_delete_api_deletes_students(self):
         payload = {'student_ids': [self.stu1.pk, self.stu2.pk]}
         resp = self.client.post(
-            '/api/students/batch-delete/',
+            '/api/students/batch-delete',
             data=json.dumps(payload),
             content_type='application/json',
         )
@@ -90,7 +90,7 @@ class StudentApiContractSmokeTests(TestCase):
     def test_batch_update_status_api_sets_graduation_date(self):
         payload = {'student_ids': [self.stu1.pk], 'status': '毕业'}
         resp = self.client.post(
-            '/api/students/batch-update-status/',
+            '/api/students/batch-update-status',
             data=json.dumps(payload),
             content_type='application/json',
         )
@@ -104,6 +104,10 @@ class StudentApiContractSmokeTests(TestCase):
         self.assertIsNotNone(self.stu1.graduation_date)
 
     def test_batch_promote_api_updates_grade_and_class(self):
+        self.cls.cohort = '初中2024级'
+        self.cls.save(update_fields=['cohort'])
+        Student.objects.filter(pk__in=[self.stu1.pk, self.stu2.pk]).update(cohort=self.cls.cohort)
+        other_class = Class.objects.create(grade_level='初二', cohort='初中2023级', class_name='1班')
         payload = {
             'student_ids': [self.stu1.pk, self.stu2.pk],
             'current_grade_level': '初一',
@@ -111,7 +115,7 @@ class StudentApiContractSmokeTests(TestCase):
             'auto_create_classes': True,
         }
         resp = self.client.post(
-            '/api/students/batch-promote/',
+            '/api/students/batch-promote',
             data=json.dumps(payload),
             content_type='application/json',
         )
@@ -123,6 +127,21 @@ class StudentApiContractSmokeTests(TestCase):
 
         self.stu1.refresh_from_db()
         self.assertEqual(self.stu1.grade_level, '初二')
+        self.assertEqual(self.stu1.cohort, '初中2024级')
+        self.assertEqual(self.stu1.current_class_id, self.cls.pk)
+        self.assertEqual(self.stu1.current_class.grade_level, '初二')
+        self.assertEqual(other_class.cohort, '初中2023级')
+
+    def test_batch_promote_skips_partially_selected_class(self):
+        response = self.client.post(
+            '/api/students/batch-promote',
+            data=json.dumps({'student_ids': [self.stu1.pk], 'target_grade_level': '初二'}),
+            content_type='application/json',
+        )
+        self.assertEqual(response.json()['updated_count'], 0)
+        self.assertIn('整班选择', response.json()['errors'][0])
+        self.cls.refresh_from_db()
+        self.assertEqual(self.cls.grade_level, '初一')
 
     def test_delete_student_api_triggers_async_ranking_update(self):
         exam = Exam.objects.create(
@@ -147,7 +166,7 @@ class StudentApiContractSmokeTests(TestCase):
         Score.objects.create(student=student, exam=exam, exam_subject=exam_subject, subject='语文', score_value=95)
 
         with patch('school_management.students_grades.tasks.update_all_rankings_async.delay') as mocked_delay:
-            resp = self.client.delete(f'/api/students/{student.pk}/')
+            resp = self.client.delete(f'/api/students/{student.pk}')
             self.assertEqual(resp.status_code, 204)
             mocked_delay.assert_called()
 
@@ -166,7 +185,7 @@ class StudentWritePermissionMatrixTests(TestCase):
             current_class=self.cls,
             status='在读',
         )
-        self.url = '/api/students/batch-update-status/'
+        self.url = '/api/students/batch-update-status'
         self.payload = {'student_ids': [self.student.pk], 'status': '休学'}
 
     def _login_as(self, role):
@@ -204,4 +223,3 @@ class StudentWritePermissionMatrixTests(TestCase):
             content_type='application/json',
         )
         self.assertIn(resp.status_code, (401, 403))
- 

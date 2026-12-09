@@ -76,7 +76,7 @@ def scores_by_student(exam, students, subjects=None):
         query = query.filter(subject__in=subjects)
 
     grouped = defaultdict(dict)
-    for score in query:
+    for score in query.exclude(score_value__isnull=True):
         grouped[score.student_id][score.subject] = float(score.score_value)
     return grouped
 

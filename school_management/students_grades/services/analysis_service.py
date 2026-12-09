@@ -3,12 +3,25 @@ import re
 import statistics
 from decimal import Decimal
 
-from django.db.models import Avg, Count, Max, Min, Sum
+from django.db.models import Avg, Count, F, Max, Min, Sum, Value
+from django.db.models.functions import Coalesce
 
 from ..models.exam import ExamSubject, SUBJECT_DEFAULT_MAX_SCORES
 from ..models.score import SUBJECT_CHOICES
 from ..models.student import Class
 from ..models.score import Score
+from ..models.teaching import default_exam_rules
+from .class_snapshot import band_contains, band_ranges, total_values
+
+
+def _configured_distribution(values, maximum, bands):
+    return [sum(band_contains(value, maximum, low, high) for value in values) if maximum else 0
+            for low, high, _ in bands]
+
+
+def _low_rate(values, maximum, rules):
+    return (sum(value * 100 < maximum * rules['low'] for value in values) * 100 / len(values)
+            if values and maximum else None)
 
 
 def _decimal_to_float(value):
@@ -27,6 +40,8 @@ def _build_exam_subject_max_score_map(exam):
 
 
 def _compute_total_max_score(exam, extra_subject_codes=None):
+    if exam.rules_snapshot:
+        return sum(exam.exam_subjects.filter(include_total=True).values_list('max_score', flat=True))
     subject_max_score_map = _build_exam_subject_max_score_map(exam)
     total_max_score = sum(subject_max_score_map.values())
 
@@ -39,6 +54,22 @@ def _compute_total_max_score(exam, extra_subject_codes=None):
                 total_max_score += grade_config.get(subject_code, 100)
 
     return total_max_score
+
+
+def _total_scores(scores, exam):
+    if not exam.rules_snapshot:
+        return scores
+    return scores.filter(subject__in=exam.exam_subjects.filter(include_total=True).values('subject_code'))
+
+
+def _exam_class_scores(exam, class_ids):
+    scores = Score.objects.filter(exam=exam).select_related('student')
+    members = exam.participant_ids(class_ids)
+    scores = (scores.filter(student_id__in=members) if members is not None
+              else scores.filter(student__current_class_id__in=class_ids).exclude(student__status='毕业'))
+    if exam.rules_snapshot.get('absent_mode') == 'zero':
+        return scores.annotate(effective_mark=Coalesce('score_value', Value(Decimal(0)), output_field=Score._meta.get_field('score_value')))
+    return scores.exclude(score_value__isnull=True).annotate(effective_mark=F('score_value'))
 
 
 def analyze_single_class(scores, target_class, exam):
@@ -91,7 +122,7 @@ def analyze_single_class(scores, target_class, exam):
             }
 
     student_total_scores = []
-    student_scores = scores.values("student__id", "student__name").annotate(
+    student_scores = _total_scores(scores, exam).values("student__id", "student__name").annotate(
         total_score=Sum("score_value"),
         subject_count=Count("subject"),
     ).order_by("-total_score")
@@ -182,10 +213,8 @@ def analyze_single_class(scores, target_class, exam):
 
 
 def analyze_multiple_classes(selected_classes, exam):
-    all_scores = Score.objects.filter(
-        exam=exam,
-        student__current_class__in=selected_classes,
-    ).exclude(student__status='毕业').select_related("student", "student__current_class")
+    rules = {**default_exam_rules(), **exam.rules_snapshot}
+    bands = band_ranges(rules['bands'])
 
     exam_subjects = list(ExamSubject.objects.filter(exam=exam))
     exam_subject_map = {item.subject_code: item for item in exam_subjects}
@@ -210,7 +239,7 @@ def analyze_multiple_classes(selected_classes, exam):
     sorted_classes = sorted(selected_classes, key=extract_class_number)
 
     for class_obj in sorted_classes:
-        class_scores = all_scores.filter(student__current_class=class_obj)
+        class_scores = _exam_class_scores(exam, {class_obj.pk})
 
         student_count = class_scores.values("student").distinct().count()
         total_students += student_count
@@ -221,53 +250,30 @@ def analyze_multiple_classes(selected_classes, exam):
 
         for subject in subjects:
             subject_scores = class_scores.filter(subject=subject)
-            scores_list = [_decimal_to_float(item.score_value) for item in subject_scores if item.score_value is not None]
+            scores_list = [_decimal_to_float(item.effective_mark) for item in subject_scores]
             if scores_list:
                 avg_score = statistics.mean(scores_list)
-                subject_averages.append(round(avg_score, 2))
-                class_subject_averages[class_name].append(round(avg_score, 2))
+                subject_averages.append(round(avg_score, rules['decimals']))
+                class_subject_averages[class_name].append(round(avg_score, rules['decimals']))
             else:
                 subject_averages.append(0)
                 class_subject_averages[class_name].append(0)
 
-        student_totals = {}
-        for score in class_scores:
-            if score.student.id not in student_totals:
-                student_totals[score.student.id] = 0
-            if score.score_value is not None:
-                student_totals[score.student.id] += _decimal_to_float(score.score_value)
-
-        total_scores_list = list(student_totals.values()) if student_totals else [0]
+        total_scores_list = total_values(class_scores, exam)
         avg_total = statistics.mean(total_scores_list) if total_scores_list else 0
         max_total = max(total_scores_list) if total_scores_list else 0
         min_total = min(total_scores_list) if total_scores_list else 0
 
-        avg_total = round(float(avg_total), 2)
+        avg_total = round(float(avg_total), rules['decimals'])
         max_total = float(max_total)
         min_total = float(min_total)
 
         if avg_total > highest_avg:
             highest_avg = avg_total
 
-        score_dist = [0, 0, 0, 0, 0]
         observed_subject_codes = list(class_scores.values_list("subject", flat=True).distinct())
         total_max_score = _compute_total_max_score(exam, observed_subject_codes)
-
-        for total in total_scores_list:
-            if total_max_score > 0:
-                percentage = (total / total_max_score) * 100
-                if percentage >= 95:
-                    score_dist[0] += 1
-                elif percentage >= 85:
-                    score_dist[1] += 1
-                elif percentage >= 70:
-                    score_dist[2] += 1
-                elif percentage >= 60:
-                    score_dist[3] += 1
-                else:
-                    score_dist[4] += 1
-
-        score_distributions[class_name] = score_dist
+        score_distributions[class_name] = _configured_distribution(total_scores_list, total_max_score, bands)
 
         class_statistics.append(
             {
@@ -276,6 +282,7 @@ def analyze_multiple_classes(selected_classes, exam):
                 "avg_total": _decimal_to_float(avg_total),
                 "max_total": _decimal_to_float(max_total),
                 "min_total": _decimal_to_float(min_total),
+                "low_rate": _low_rate(total_scores_list, total_max_score, rules),
                 "subject_averages": subject_averages,
             }
         )
@@ -286,6 +293,7 @@ def analyze_multiple_classes(selected_classes, exam):
         "classes": sorted_class_names,
         "class_subject_averages": class_subject_averages,
         "score_distributions": score_distributions,
+        "score_ranges": [label for _, _, label in bands],
     }
 
     subject_names = [
@@ -304,20 +312,22 @@ def analyze_multiple_classes(selected_classes, exam):
     }
 
 
-def analyze_grade(exam, grade_level):
+def analyze_grade(exam, grade_level, allowed_class_ids=None):
     """
     分析年级成绩。
 
     grade_level 参数是 cohort 格式（如"初中2023级"）。
     Class 用 cohort 字段存储，Score 用 student__current_class__cohort 过滤。
     """
+    rules = {**default_exam_rules(), **exam.rules_snapshot}
+    excellent, good, passed = (rules[key] / 100 for key in ('excellent', 'good', 'pass'))
+    top = max(.95, excellent)
     classes = Class.objects.filter(cohort=grade_level)
+    if allowed_class_ids is not None:
+        classes = classes.filter(pk__in=allowed_class_ids)
     classes = sorted(classes, key=lambda item: int("".join(filter(str.isdigit, item.class_name))) if any(char.isdigit() for char in item.class_name) else 999)
 
-    all_scores = Score.objects.filter(
-        exam=exam,
-        student__current_class__cohort=grade_level,
-    ).exclude(student__status='毕业').select_related("student", "student__current_class")
+    all_scores = _exam_class_scores(exam, {item.pk for item in classes})
 
     exam_subjects = list(ExamSubject.objects.filter(exam=exam))
     exam_subject_map = {item.subject_code: item for item in exam_subjects}
@@ -350,49 +360,35 @@ def analyze_grade(exam, grade_level):
         subject_code = subject["code"]
         subject_scores = all_scores.filter(subject=subject_code)
         if subject_scores.exists():
-            avg_score = subject_scores.aggregate(avg=Avg("score_value"))["avg"]
+            avg_score = subject_scores.aggregate(avg=Avg("effective_mark"))["avg"]
             subject_stats[subject_code] = {
                 "name": subject["name"],
                 "avg_score": _decimal_to_float(avg_score),
                 "max_score": subject["max_score"],
             }
 
-    student_totals = {}
-    for score in all_scores:
-        if score.student.id not in student_totals:
-            student_totals[score.student.id] = 0
-        if score.score_value is not None:
-            student_totals[score.student.id] += _decimal_to_float(score.score_value)
-
-    total_scores_list = list(student_totals.values()) if student_totals else [0]
+    total_scores_list = total_values(all_scores, exam)
     grade_avg_score = statistics.mean(total_scores_list) if total_scores_list else 0
 
     observed_subject_codes = list(all_scores.values_list("subject", flat=True).distinct())
     total_max_score = _compute_total_max_score(exam, observed_subject_codes)
 
     if total_max_score > 0:
-        excellent_count = sum(1 for score in total_scores_list if score >= total_max_score * 0.95)
+        excellent_count = sum(1 for score in total_scores_list if score >= total_max_score * excellent)
         excellent_rate = (excellent_count / len(total_scores_list) * 100) if total_scores_list else 0
     else:
         excellent_count = 0
         excellent_rate = 0
 
     for class_obj in classes:
-        class_scores = all_scores.filter(student__current_class=class_obj)
+        class_scores = _exam_class_scores(exam, {class_obj.pk})
         if not class_scores.exists():
             continue
 
         class_name = class_obj.class_name
         class_names.append(class_name)
 
-        class_student_totals = {}
-        for score in class_scores:
-            if score.student.id not in class_student_totals:
-                class_student_totals[score.student.id] = 0
-            if score.score_value is not None:
-                class_student_totals[score.student.id] += _decimal_to_float(score.score_value)
-
-        class_total_scores = list(class_student_totals.values()) if class_student_totals else [0]
+        class_total_scores = total_values(class_scores, exam)
         avg_total = statistics.mean(class_total_scores) if class_total_scores else 0
         max_total = max(class_total_scores) if class_total_scores else 0
         min_total = min(class_total_scores) if class_total_scores else 0
@@ -401,11 +397,11 @@ def analyze_grade(exam, grade_level):
 
         student_count = len(class_total_scores)
         if total_max_score > 0:
-            class_excellent_plus_count = sum(1 for score in class_total_scores if score >= total_max_score * 0.95)
-            class_excellent_count = sum(1 for score in class_total_scores if total_max_score * 0.85 <= score < total_max_score * 0.95)
-            class_good_count = sum(1 for score in class_total_scores if total_max_score * 0.70 <= score < total_max_score * 0.85)
-            class_pass_count = sum(1 for score in class_total_scores if total_max_score * 0.60 <= score < total_max_score * 0.70)
-            class_fail_count = sum(1 for score in class_total_scores if score < total_max_score * 0.60)
+            class_excellent_plus_count = sum(1 for score in class_total_scores if score >= total_max_score * top)
+            class_excellent_count = sum(1 for score in class_total_scores if total_max_score * excellent <= score < total_max_score * top)
+            class_good_count = sum(1 for score in class_total_scores if total_max_score * good <= score < total_max_score * excellent)
+            class_pass_count = sum(1 for score in class_total_scores if total_max_score * passed <= score < total_max_score * good)
+            class_fail_count = sum(1 for score in class_total_scores if score < total_max_score * passed)
 
             class_excellent_rate = ((class_excellent_plus_count + class_excellent_count) / student_count * 100) if student_count > 0 else 0
             class_good_rate = ((class_good_count + class_excellent_count + class_excellent_plus_count) / student_count * 100) if student_count > 0 else 0
@@ -419,7 +415,7 @@ def analyze_grade(exam, grade_level):
             subject_code = subject["code"]
             class_subject_scores = class_scores.filter(subject=subject_code)
             if class_subject_scores.exists():
-                avg = class_subject_scores.aggregate(avg=Avg("score_value"))["avg"]
+                avg = class_subject_scores.aggregate(avg=Avg("effective_mark"))["avg"]
                 subject_averages.append(_decimal_to_float(avg))
             else:
                 subject_averages.append(0)
@@ -434,6 +430,7 @@ def analyze_grade(exam, grade_level):
                 "excellent_rate": class_excellent_rate,
                 "good_rate": class_good_rate,
                 "pass_rate": class_pass_rate,
+                "low_rate": _low_rate(class_total_scores, total_max_score, rules),
                 "subject_averages": subject_averages,
             }
         )
@@ -446,21 +443,9 @@ def analyze_grade(exam, grade_level):
             class_excellent_plus_count,
         ]
 
-    score_ranges = ["特优(95%+)", "优秀(85%-95%)", "良好(70%-85%)", "及格(60%-70%)", "不及格(<60%)"]
-    score_distribution = [0, 0, 0, 0, 0]
-
-    if total_max_score > 0:
-        for total_score in total_scores_list:
-            if total_score >= total_max_score * 0.95:
-                score_distribution[0] += 1
-            elif total_score >= total_max_score * 0.85:
-                score_distribution[1] += 1
-            elif total_score >= total_max_score * 0.70:
-                score_distribution[2] += 1
-            elif total_score >= total_max_score * 0.60:
-                score_distribution[3] += 1
-            else:
-                score_distribution[4] += 1
+    bands = band_ranges(rules['bands'])
+    score_ranges = [label for _, _, label in bands]
+    score_distribution = _configured_distribution(total_scores_list, total_max_score, bands)
 
     difficulty_coefficients = []
     subject_names = []
@@ -496,6 +481,7 @@ def analyze_grade(exam, grade_level):
         "total_classes": total_classes,
         "grade_avg_score": _decimal_to_float(grade_avg_score),
         "excellent_rate": excellent_rate,
+        "low_rate": _low_rate(total_scores_list, total_max_score, rules),
         "class_statistics": class_statistics,
         "subjects": subjects,
         "total_max_score": total_max_score,

@@ -2,8 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ArrowUp, Search } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
+import PageHeader from "@/components/ui/PageHeader";
 
 import type { Filters, ScoreOptions, ScoreListResponse, ScoreRow } from "./types";
 import { EMPTY_FILTERS } from "./types";
@@ -128,19 +130,10 @@ export default function ScoresQueryPage() {
   if (!user) return null;
 
   return (
-    <div>
-      <div className="page-header">
-        <div className="w-full px-4 mx-auto max-w-[1400px]">
-          <div className="flex flex-wrap items-center">
-            <div className="w-full md:w-2/3">
-              <h1><i className="fas fa-search mr-3"></i>成绩查询</h1>
-              <p className="mb-0 opacity-75">快速查询学生成绩信息</p>
-            </div>
-          </div>
-        </div>
-      </div>
+    <div className="ui-page">
+      <PageHeader icon={Search} title="成绩查询" description="快速查询学生成绩信息" />
 
-      <div className="w-full px-4 mx-auto max-w-[1400px]">
+      <div>
         <QueryMessages messages={messages} onDismiss={dismiss} />
 
         <QueryFilterBar
@@ -152,7 +145,11 @@ export default function ScoresQueryPage() {
           onToggleAcademicYear={toggle("year")} onToggleGrade={toggle("grade")}
           onToggleExam={toggle("exam")} onToggleClass={toggle("cls")}
           onToggleSortBy={toggle("sort")} onToggleSubjectMenu={toggle("subject")}
-          onAcademicYearChange={(v) => { setF({ academic_year_filter: v }); setOpen((p) => ({ ...p, year: false })); }}
+          onAcademicYearChange={(v) => {
+            const grade = options?.grades_by_year?.[v]?.some((item) => item.value === filters.grade_filter);
+            setF({ academic_year_filter: v, grade_filter: !v || grade ? filters.grade_filter : "" });
+            setOpen((p) => ({ ...p, year: false }));
+          }}
           onGradeChange={(v) => { setF({ grade_filter: v }); setOpen((p) => ({ ...p, grade: false })); }}
           onExamChange={(v) => { setF({ exam_filter: v }); setOpen((p) => ({ ...p, exam: false })); }}
           onClassChange={(v) => { setF({ class_filter: v }); setOpen((p) => ({ ...p, cls: false })); }}
@@ -171,9 +168,15 @@ export default function ScoresQueryPage() {
 
         <QueryPagination currentPage={currentPage} numPages={numPages} onPageChange={setCurrentPage} />
 
-        <button type="button" className="app-btn-primary fixed bottom-0 right-0 m-4 z-[1000]"
-          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>
-          <i className="fas fa-arrow-up"></i>
+        <button
+          type="button"
+          aria-label="回到顶部"
+          title="回到顶部"
+          className="fixed z-[100] flex h-10 w-10 items-center justify-center rounded-full border border-[var(--ui-line)] bg-white text-[var(--ui-ink-2)] shadow-md transition-colors hover:border-[var(--ui-brand)] hover:text-[var(--ui-brand)]"
+          style={{ right: "28px", bottom: "96px" }}
+          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+        >
+          <ArrowUp size={16} strokeWidth={2.4} aria-hidden />
         </button>
       </div>
 

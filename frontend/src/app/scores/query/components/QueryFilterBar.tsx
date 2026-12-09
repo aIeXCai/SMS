@@ -1,6 +1,41 @@
 "use client";
 
-import type { Filters, ScoreOptions } from "../types";
+import { ChevronDown, Filter, RotateCcw, Search } from "lucide-react";
+import type { Option, Filters, ScoreOptions } from "../types";
+
+interface DropdownProps {
+  label: string;
+  value: string;
+  options: Option[];
+  open: boolean;
+  placeholder: string;
+  span2?: boolean;
+  onToggle: () => void;
+  onSelect: (value: string) => void;
+}
+
+function FilterDropdown({ label, value, options, open, placeholder, span2, onToggle, onSelect }: DropdownProps) {
+  const current = value ? options.find((o) => o.value === value)?.label || value : placeholder;
+  return (
+    <div className={span2 ? "ui-field ui-field--span2" : "ui-field"}>
+      <label className="ui-label">{label}</label>
+      <div className="app-custom-dropdown">
+        <button type="button" className={`app-custom-dropdown-toggle ${open ? "active" : ""}`} onClick={onToggle}>
+          <span className="truncate">{current}</span>
+          <ChevronDown size={15} strokeWidth={2.2} className="app-custom-dropdown-arrow" aria-hidden />
+        </button>
+        <div className={`app-custom-dropdown-menu ${open ? "show" : ""}`}>
+          <button type="button" className="app-custom-dropdown-item" onClick={() => onSelect("")}>{placeholder}</button>
+          {options.map((item) => (
+            <button key={item.value} type="button" className="app-custom-dropdown-item" onClick={() => onSelect(item.value)}>
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 interface Props {
   filters: Filters;
@@ -47,138 +82,98 @@ export default function QueryFilterBar({
   onQuery, onReset,
 }: Props) {
   return (
-    <div className="bg-white rounded-lg shadow mb-4">
-      <div className="px-4 py-3 border-b border-gray-200">
-        <h5 className="mb-0"><i className="fas fa-filter mr-2"></i>快速筛选与操作</h5>
+    <section className="ui-panel">
+      <div className="ui-panel__head">
+        <h2 className="ui-panel__title">
+          <Filter size={16} strokeWidth={2.2} aria-hidden />
+          快速筛选与操作
+        </h2>
+        <span className="ui-panel__hint">至少设置一个条件后查询</span>
       </div>
-      <div className="p-4">
-        <div className="flex flex-wrap gap-3 items-end">
-          <div className="flex-1 min-w-0">
-            <label className="block text-sm font-bold text-[#5a6b63] mb-1">学年</label>
-            <div className="app-custom-dropdown">
-              <button type="button" className={`app-custom-dropdown-toggle ${academicYearDropdownOpen ? "active" : ""}`} onClick={onToggleAcademicYear}>
-                <span>{filters.academic_year_filter ? options?.academic_years.find(o => o.value === filters.academic_year_filter)?.label || filters.academic_year_filter : "--- 所有学年 ---"}</span>
-                <i className="fas fa-chevron-down app-custom-dropdown-arrow"></i>
-              </button>
-              <div className={`app-custom-dropdown-menu ${academicYearDropdownOpen ? "show" : ""}`}>
-                <button type="button" className="app-custom-dropdown-item" onClick={() => onAcademicYearChange("")}>--- 所有学年 ---</button>
-                {options?.academic_years.map((x) => (
-                  <button key={x.value} type="button" className="app-custom-dropdown-item" onClick={() => onAcademicYearChange(x.value)}>{x.label}</button>
-                ))}
-              </div>
-            </div>
-          </div>
-          <div className="flex-1 min-w-0">
-            <label className="block text-sm font-bold text-[#5a6b63] mb-1">年级</label>
-            <div className="app-custom-dropdown">
-              <button type="button" className={`app-custom-dropdown-toggle ${gradeDropdownOpen ? "active" : ""}`} onClick={onToggleGrade}>
-                <span>{filters.grade_filter ? options?.grade_levels.find(o => o.value === filters.grade_filter)?.label || filters.grade_filter : "--- 所有年级 ---"}</span>
-                <i className="fas fa-chevron-down app-custom-dropdown-arrow"></i>
-              </button>
-              <div className={`app-custom-dropdown-menu ${gradeDropdownOpen ? "show" : ""}`}>
-                <button type="button" className="app-custom-dropdown-item" onClick={() => onGradeChange("")}>--- 所有年级 ---</button>
-                {options?.grade_levels.map((x) => (
-                  <button key={x.value} type="button" className="app-custom-dropdown-item" onClick={() => onGradeChange(x.value)}>{x.label}</button>
-                ))}
-              </div>
-            </div>
-          </div>
-          <div className="flex-1 min-w-0">
-            <label className="block text-sm font-bold text-[#5a6b63] mb-1">开始日期</label>
-            <input type="date" className="w-full border border-gray-300 rounded px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:border-blue-500" value={filters.date_from_filter} onChange={(e) => onDateFromChange(e.target.value)} />
-          </div>
-          <div className="flex-1 min-w-0">
-            <label className="block text-sm font-bold text-[#5a6b63] mb-1">结束日期</label>
-            <input type="date" className="w-full border border-gray-300 rounded px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:border-blue-500" value={filters.date_to_filter} onChange={(e) => onDateToChange(e.target.value)} />
-          </div>
-          <div className="flex-1 min-w-0">
-            <label className="block text-sm font-bold text-[#5a6b63] mb-1">考试</label>
-            <div className="app-custom-dropdown">
-              <button type="button" className={`app-custom-dropdown-toggle ${examDropdownOpen ? "active" : ""}`} onClick={onToggleExam}>
-                <span>{filters.exam_filter ? options?.exams.find(o => o.value === filters.exam_filter)?.label || filters.exam_filter : "--- 所有考试 ---"}</span>
-                <i className="fas fa-chevron-down app-custom-dropdown-arrow"></i>
-              </button>
-              <div className={`app-custom-dropdown-menu ${examDropdownOpen ? "show" : ""}`}>
-                <button type="button" className="app-custom-dropdown-item" onClick={() => onExamChange("")}>--- 所有考试 ---</button>
-                {options?.exams.map((x) => (
-                  <button key={x.value} type="button" className="app-custom-dropdown-item" onClick={() => onExamChange(x.value)}>{x.label}</button>
-                ))}
-              </div>
-            </div>
-          </div>
-          <div className="flex-1 min-w-0">
-            <label className="block text-sm font-bold text-[#5a6b63] mb-1">排序方式</label>
-            <div className="app-custom-dropdown">
-              <button type="button" className={`app-custom-dropdown-toggle ${sortByDropdownOpen ? "active" : ""}`} onClick={onToggleSortBy}>
-                <span>{filters.sort_by ? options?.sort_by_options.find(o => o.value === filters.sort_by)?.label || filters.sort_by : "--- 默认排序 ---"}</span>
-                <i className="fas fa-chevron-down app-custom-dropdown-arrow"></i>
-              </button>
-              <div className={`app-custom-dropdown-menu ${sortByDropdownOpen ? "show" : ""}`}>
-                <button type="button" className="app-custom-dropdown-item" onClick={() => onSortByChange("")}>--- 默认排序 ---</button>
-                {(options?.sort_by_options || []).filter(x => x.value).map((x) => (
-                  <button key={x.value} type="button" className="app-custom-dropdown-item" onClick={() => onSortByChange(x.value)}>{x.label}</button>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
 
-        <div className="flex flex-wrap gap-3 mt-2 items-end">
-          <div className="flex-1 min-w-0">
-            <label className="block text-sm font-bold text-[#5a6b63] mb-1">班级</label>
-            <div className="app-custom-dropdown">
-              <button type="button" className={`app-custom-dropdown-toggle ${classDropdownOpen ? "active" : ""}`} onClick={onToggleClass}>
-                <span>{filters.class_filter ? options?.class_name_choices.find(o => o.value === filters.class_filter)?.label || filters.class_filter : "--- 所有班级 ---"}</span>
-                <i className="fas fa-chevron-down app-custom-dropdown-arrow"></i>
-              </button>
-              <div className={`app-custom-dropdown-menu ${classDropdownOpen ? "show" : ""}`}>
-                <button type="button" className="app-custom-dropdown-item" onClick={() => onClassChange("")}>--- 所有班级 ---</button>
-                {options?.class_name_choices.map((x) => (
-                  <button key={x.value} type="button" className="app-custom-dropdown-item" onClick={() => onClassChange(x.value)}>{x.label}</button>
-                ))}
-              </div>
-            </div>
+      <div className="ui-panel__body">
+        <div className="ui-filter-grid">
+          <FilterDropdown label="学年" placeholder="--- 所有学年 ---"
+            value={filters.academic_year_filter || ""} options={options?.academic_years || []}
+            open={academicYearDropdownOpen} onToggle={onToggleAcademicYear} onSelect={onAcademicYearChange} />
+
+          <FilterDropdown label="年级" placeholder="--- 所有年级 ---"
+            value={filters.grade_filter || ""} options={filters.academic_year_filter && options?.grades_by_year
+              ? options.grades_by_year[filters.academic_year_filter] ?? [] : options?.grade_levels ?? []}
+            open={gradeDropdownOpen} onToggle={onToggleGrade} onSelect={onGradeChange} />
+
+          <div className="ui-field">
+            <label className="ui-label">开始日期</label>
+            <input type="date" className="ui-input" value={filters.date_from_filter}
+              onChange={(e) => onDateFromChange(e.target.value)} />
           </div>
-          <div className="flex-1 min-w-0">
-            <label className="block text-sm font-bold text-[#5a6b63] mb-1">姓名</label>
-            <input className="w-full border border-gray-300 rounded px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:border-blue-500" value={filters.student_name_filter} onChange={(e) => onNameChange(e.target.value)} placeholder="支持模糊搜索" />
+
+          <div className="ui-field">
+            <label className="ui-label">结束日期</label>
+            <input type="date" className="ui-input" value={filters.date_to_filter}
+              onChange={(e) => onDateToChange(e.target.value)} />
           </div>
-          <div className="w-full md:w-1/3">
-            <label className="block text-sm font-bold text-[#5a6b63] mb-1">科目</label>
+
+          <FilterDropdown label="考试" placeholder="--- 所有考试 ---"
+            value={filters.exam_filter || ""} options={options?.exams || []}
+            open={examDropdownOpen} onToggle={onToggleExam} onSelect={onExamChange} />
+
+          <FilterDropdown label="排序方式" placeholder="--- 默认排序 ---"
+            value={filters.sort_by || ""} options={(options?.sort_by_options || []).filter((x) => x.value)}
+            open={sortByDropdownOpen} onToggle={onToggleSortBy} onSelect={onSortByChange} />
+
+          <FilterDropdown label="班级" placeholder="--- 所有班级 ---"
+            value={filters.class_filter || ""} options={options?.class_name_choices || []}
+            open={classDropdownOpen} onToggle={onToggleClass} onSelect={onClassChange} />
+
+          <div className="ui-field">
+            <label className="ui-label">姓名</label>
+            <input className="ui-input" placeholder="支持模糊搜索" value={filters.student_name_filter}
+              onChange={(e) => onNameChange(e.target.value)} />
+          </div>
+
+          <div className="ui-field ui-field--span2">
+            <label className="ui-label">科目</label>
             <div className={`app-custom-dropdown ${subjectMenuOpen ? "show" : ""}`}>
-              <button type="button" className={`app-custom-dropdown-toggle ${subjectMenuOpen ? "active" : ""}`} onClick={onToggleSubjectMenu}>
-                <span>{selectedSubjectText}</span>
-                <i className="fas fa-chevron-down app-custom-dropdown-arrow"></i>
+              <button type="button" className={`app-custom-dropdown-toggle ${subjectMenuOpen ? "active" : ""}`}
+                onClick={onToggleSubjectMenu}>
+                <span className="truncate">{selectedSubjectText}</span>
+                <ChevronDown size={15} strokeWidth={2.2} className="app-custom-dropdown-arrow" aria-hidden />
               </button>
-              <div className={`app-custom-dropdown-menu ${subjectMenuOpen ? "show" : ""} py-2 px-3`}>
-                <div style={{ padding: '0.25rem 0.125rem', borderBottom: '1px solid #f1f3f4', marginBottom: '0.5rem' }}>
-                  <label className="flex items-center gap-2 cursor-pointer text-sm">
-                    <input type="checkbox" className="rounded border-gray-300" checked={allSubjectsSelected} onChange={onToggleAllSubjects} />
-                    <span>全选/取消全选</span>
-                  </label>
+              <div className={`app-custom-dropdown-menu ${subjectMenuOpen ? "show" : ""}`} style={{ padding: "10px 12px" }}>
+                <label className="flex cursor-pointer items-center gap-2 border-b border-[var(--ui-line)] pb-2 text-sm text-[var(--ui-ink-2)]">
+                  <input type="checkbox" className="accent-[var(--ui-brand)]" checked={allSubjectsSelected} onChange={onToggleAllSubjects} />
+                  <span className="font-semibold">全选 / 取消全选</span>
+                </label>
+                <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1">
+                  {(options?.subjects || []).map((subject) => (
+                    <label key={subject.value} className="flex cursor-pointer items-center gap-2 py-1 text-sm text-[var(--ui-ink-2)]">
+                      <input
+                        type="checkbox"
+                        className="accent-[var(--ui-brand)]"
+                        checked={filters.subject_filters.includes(subject.value)}
+                        onChange={() => onToggleSubject(subject.value)}
+                      />
+                      <span>{subject.label}</span>
+                    </label>
+                  ))}
                 </div>
-                {(options?.subjects || []).map((subject) => (
-                  <label key={subject.value} className="flex items-center gap-2 cursor-pointer py-0.5 px-0.5 text-sm">
-                    <input
-                      type="checkbox"
-                      className="rounded border-gray-300"
-                      checked={filters.subject_filters.includes(subject.value)}
-                      onChange={() => onToggleSubject(subject.value)}
-                    />
-                    <span>{subject.label}</span>
-                  </label>
-                ))}
               </div>
             </div>
           </div>
-          <div className="w-full md:w-1/12 flex items-end">
-            <button type="button" className="app-btn-primary w-full" onClick={onQuery}><i className="fas fa-search mr-1"></i>查询</button>
-          </div>
-          <div className="flex-1 min-w-0 flex items-end">
-            <button type="button" className="app-btn-outline w-full" onClick={onReset}><i className="fas fa-undo mr-1"></i>重置条件</button>
+
+          <div className="ui-filter-actions ui-field--span2">
+            <button type="button" className="ui-btn ui-btn--ghost" onClick={onReset}>
+              <RotateCcw size={15} strokeWidth={2.2} aria-hidden />
+              重置条件
+            </button>
+            <button type="button" className="ui-btn ui-btn--primary" onClick={onQuery}>
+              <Search size={15} strokeWidth={2.4} aria-hidden />
+              查询
+            </button>
           </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 }

@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Target } from "lucide-react";
+import PageHeader from "@/components/ui/PageHeader";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
@@ -132,19 +134,14 @@ export default function TargetStudentsPage() {
   if (!user) return null;
 
   return (
-    <div>
-      <div className="page-header">
-        <div className="w-full px-4 mx-auto max-w-[1400px]">
-          <div className="flex flex-wrap items-center">
-            <div className="w-full md:w-2/3">
-              <h1><i className="fas fa-bullseye mr-3"></i>目标生筛选</h1>
-              <p className="mb-0 opacity-75">基于成绩排名自动识别目标学生</p>
-            </div>
-          </div>
-        </div>
-      </div>
+    <div className="ui-page">
+      <PageHeader
+        title="目标生筛选"
+        description="基于成绩排名自动识别目标学生"
+        icon={Target}
+      />
 
-      <div className="w-full px-4 mx-auto max-w-[1400px]">
+      <div className="w-full">
         <MessagesPanel messages={messages} onDismiss={(id) => setMessages((p) => p.filter((m) => m.id !== id))} />
 
         <FilterForm

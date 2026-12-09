@@ -1,3 +1,6 @@
+from math import isfinite
+
+from django.conf import settings
 from django.db import transaction
 
 from ..models.exam import Exam, ExamSubject, SUBJECT_DEFAULT_MAX_SCORES
@@ -32,8 +35,22 @@ class ScoreMutationService:
         return max_scores
 
     @staticmethod
+    def validate_exam_entry(exam, student, scores):
+        participants = exam.participant_ids()
+        if participants is None:
+            return
+        if student.pk not in participants:
+            raise ScoreMutationServiceError('该学生不在本次考试的应考名单中', 400)
+        active_codes = set(exam.exam_subjects.values_list('subject_code', flat=True))
+        if any(value not in (None, '') and code not in active_codes for code, value in (scores or {}).items()):
+            raise ScoreMutationServiceError('成绩须录入本次考试已配置的科目', 400)
+
+    @staticmethod
     def _trigger_ranking_update(exam_id, grade_level=None):
         try:
+            if getattr(settings, 'SCORE_RANKING_INLINE', False):
+                update_all_rankings_async(exam_id, grade_level)
+                return
             if grade_level is None:
                 update_all_rankings_async.delay(exam_id)
             else:
@@ -56,6 +73,8 @@ class ScoreMutationService:
         except Exam.DoesNotExist as exc:
             raise ScoreMutationServiceError('选择的考试不存在', 400) from exc
 
+        cls.validate_exam_entry(exam, student, scores)
+        subject_max_scores = cls.get_subject_max_scores(exam)
         valid_scores = {}
         for subject_code, _ in SCORE_SUBJECT_CHOICES:
             raw_value = (scores or {}).get(subject_code)
@@ -65,6 +84,11 @@ class ScoreMutationService:
                 valid_scores[subject_code] = float(raw_value)
             except (TypeError, ValueError) as exc:
                 raise ScoreMutationServiceError(f'{subject_code} 分数格式不正确', 400) from exc
+            max_score = subject_max_scores[subject_code]
+            if exam.participant_snapshot is not None and (
+                not isfinite(valid_scores[subject_code]) or not 0 <= valid_scores[subject_code] <= max_score
+            ):
+                raise ScoreMutationServiceError(f'{subject_code} 分数须在 0 到 {max_score:g} 之间', 400)
 
         if not valid_scores:
             raise ScoreMutationServiceError('请至少输入一个科目的成绩', 400)
@@ -104,7 +128,7 @@ class ScoreMutationService:
                 score.save()
                 created_count += 1
 
-        cls._trigger_ranking_update(exam.pk, student.grade_level)
+        cls._trigger_ranking_update(exam.pk, student.cohort)
 
         return {
             'success': True,
@@ -128,7 +152,7 @@ class ScoreMutationService:
             raise ScoreMutationServiceError('考试不存在', 404) from exc
 
         existing_scores = {
-            score.subject: float(score.score_value)
+            score.subject: '缺考' if score.score_value is None else float(score.score_value)
             for score in Score.objects.filter(student=student, exam=exam)
         }
 
@@ -168,6 +192,7 @@ class ScoreMutationService:
         except Exam.DoesNotExist as exc:
             raise ScoreMutationServiceError('考试不存在', 404) from exc
 
+        cls.validate_exam_entry(exam, student, scores)
         subject_max_scores = cls.get_subject_max_scores(exam)
         subject_name_map = {code: name for code, name in SCORE_SUBJECT_CHOICES}
         exam_subject_map = {subject.subject_code: subject for subject in exam.exam_subjects.all()}
@@ -190,7 +215,7 @@ class ScoreMutationService:
                         continue
 
                     try:
-                        score_value = float(raw_value)
+                        score_value = None if str(raw_value).strip().lower() in ('缺考', 'ab', 'absent') else float(raw_value)
                     except (TypeError, ValueError) as exc:
                         raise ScoreMutationServiceError(
                             f"{subject_name_map.get(subject_code, subject_code)} 的分数格式不正确",
@@ -198,7 +223,7 @@ class ScoreMutationService:
                         ) from exc
 
                     max_score = float(subject_max_scores.get(subject_code, 100))
-                    if score_value < 0 or score_value > max_score:
+                    if score_value is not None and (not isfinite(score_value) or score_value < 0 or score_value > max_score):
                         raise ScoreMutationServiceError(
                             f"{subject_name_map.get(subject_code, subject_code)} 的分数必须在0-{max_score:g}分之间",
                             400,
@@ -227,7 +252,7 @@ class ScoreMutationService:
         except Exception as exc:
             raise ScoreMutationServiceError(str(exc), 400) from exc
 
-        cls._trigger_ranking_update(exam.pk, student.grade_level)
+        cls._trigger_ranking_update(exam.pk, student.cohort)
 
         return {
             'success': True,

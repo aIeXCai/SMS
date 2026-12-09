@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { FileSpreadsheet, LineChart, Plus, RotateCcw, SearchX } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { canWriteScores } from "@/lib/permissions";
+import PageHeader from "@/components/ui/PageHeader";
 import { EMPTY_FILTERS } from "./types";
 import { useScoresData } from "./hooks/useScoresData";
 import ScoreWorkbench from "./components/ScoreWorkbench";
@@ -13,7 +14,7 @@ import ScoreFilterBar from "./components/ScoreFilterBar";
 import ScoreTable from "./components/ScoreTable";
 import ScorePagination from "./components/ScorePagination";
 import ScoreBatchBar from "./components/ScoreBatchBar";
-import ScoreImportModal from "./components/ScoreImportModal";
+import WorkbookImport, { WorkbookImportNotice, type ImportCounts } from "@/components/WorkbookImport";
 import ScoreConfirmModal from "./components/ScoreConfirmModal";
 
 export default function ScoresPage() {
@@ -28,16 +29,16 @@ export default function ScoresPage() {
   }, [token]);
 
   // Data fetching + state via custom hook
-  const managedGrade = user?.role === "grade_manager" ? user?.managed_grade : undefined;
+  const managedCohort = user?.role === "grade_manager" ? user?.managed_cohort : undefined;
   const {
-    options, gradeClasses, setGradeClasses, rows, allSubjects, totalCount, numPages,
+    options, optionsError, gradeClasses, rows, allSubjects, totalCount, numPages,
     currentPage, setCurrentPage, pageSize, setPageSize, startIndex, endIndex,
     isLoading, isSelectingAll, filters, setFilters, setAppliedFilters,
     selected, setSelected, selectedKeys, allFilteredSelected, hasAnySelection,
     currentPageIndeterminate, showDataView, resultModal, showResultModal, closeResultModal,
-    fetchOptions, fetchGradeClasses, fetchRows, fetchAllFilteredRecordKeys,
+    fetchOptions, fetchRows, fetchAllFilteredRecordKeys,
     deleteSelectedRecords, deleteFilteredRecords,
-  } = useScoresData(effectiveToken, managedGrade);
+  } = useScoresData(effectiveToken, managedCohort);
 
   // UI-only state
   const [examDropdownOpen, setExamDropdownOpen] = useState(false);
@@ -46,6 +47,7 @@ export default function ScoresPage() {
   const [filterCollapsed, setFilterCollapsed] = useState(true);
   const [deleteConfirmVisible, setDeleteConfirmVisible] = useState(false);
   const [importModalVisible, setImportModalVisible] = useState(false);
+  const [importCounts, setImportCounts] = useState<ImportCounts | null>(null);
   const isGradeManager = user?.role === "grade_manager";
 
   // Auth guards
@@ -67,8 +69,6 @@ export default function ScoresPage() {
   const handleGradeSelect = (gradeValue: string) => {
     setFilters((p) => ({ ...p, grade_filter: gradeValue, exam_filter: "", class_filter: "" }));
     setGradeDropdownOpen(false);
-    fetchOptions(gradeValue || undefined);
-    if (gradeValue) { fetchGradeClasses(gradeValue); } else { setGradeClasses([]); }
   };
   const handleFilter = () => { setSelected({}); setAppliedFilters({ ...filters }); if (currentPage !== 1) setCurrentPage(1); };
   const handleReset = () => { setFilters(EMPTY_FILTERS); setSelected({}); setAppliedFilters(EMPTY_FILTERS); setCurrentPage(1); };
@@ -97,33 +97,29 @@ export default function ScoresPage() {
   if (!user) return null;
 
   return (
-    <div>
+    <div className="ui-page">
+      <PageHeader
+        icon={LineChart}
+        title="成绩管理"
+        description="管理学生考试成绩，支持手动录入和批量导入"
+        actions={canScoreWrite ? [
+          { label: "手动新增成绩", href: "/scores/add", icon: Plus },
+          { label: "批量导入", onClick: () => setImportModalVisible(true), icon: FileSpreadsheet, variant: "glass" },
+        ] : undefined}
+      />
+      {optionsError && <div role="alert" className="ui-note mb-3 flex flex-wrap items-center gap-2">
+        <span>筛选选项加载失败：{optionsError}</span>
+        <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm"
+          onClick={() => void fetchOptions(filters.grade_filter || undefined)}>重试</button>
+      </div>}
       {!showDataView && !isLoading && (
         <ScoreWorkbench canScoreWrite={canScoreWrite} isGradeManager={isGradeManager}
           onImportClick={() => setImportModalVisible(true)} />
       )}
 
       {showDataView && (
-        <div>
-          <div className="page-header">
-            <div className="w-full px-4 mx-auto max-w-[1400px]">
-              <div className="flex flex-wrap items-center">
-                <div className="w-full md:w-2/3">
-                  <h1><i className="fas fa-chart-line mr-3"></i>成绩管理</h1>
-                  <p className="mb-0 opacity-75">管理学生考试成绩，支持手动录入和批量导入</p>
-                </div>
-                <div className="w-full md:w-1/3 text-right">
-                  {canScoreWrite && (<>
-                    <Link href="/scores/add" className="secondary-action mr-2"><i className="fas fa-plus mr-2"></i>手动新增成绩</Link>
-                    <Link href="#" onClick={(e) => { e.preventDefault(); setImportModalVisible(true); }} className="secondary-action">
-                      <i className="fas fa-file-import mr-2"></i>批量导入</Link>
-                  </>)}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="w-full px-4 mx-auto max-w-[1400px]">
+        <>
+          <div>
             <ScoreSearchBar studentIdFilter={filters.student_id_filter}
               studentNameFilter={filters.student_name_filter}
               onStudentIdChange={(v) => setFilters((p) => ({ ...p, student_id_filter: v }))}
@@ -147,7 +143,10 @@ export default function ScoresPage() {
                 onDeleteFiltered={handleDeleteFiltered} />)}
 
             {isLoading ? (
-              <div className="text-center py-5"><div className="animate-spin h-8 w-8 border-2 border-blue-600 border-t-transparent rounded-full mx-auto" role="status"></div></div>
+              <div className="ui-panel flex items-center justify-center gap-3 py-10 text-sm text-[var(--ui-ink-3)]">
+                <span className="h-5 w-5 animate-spin rounded-full border-2 border-[var(--ui-brand)] border-t-transparent" role="status" />
+                正在加载成绩记录…
+              </div>
             ) : rows.length > 0 ? (<>
               <ScoreTable rows={rows} allSubjects={allSubjects} selected={selected}
                 allFilteredSelected={allFilteredSelected} currentPageIndeterminate={currentPageIndeterminate}
@@ -158,47 +157,32 @@ export default function ScoresPage() {
                 pageSizeOptions={options?.per_page_options || [10, 20, 50, 100]}
                 onPageChange={setCurrentPage} onPageSizeChange={setPageSize} />
             </>) : (
-              <div className="bg-blue-50 border border-blue-200 text-blue-800 p-4 rounded text-center py-5">
-                <i className="fas fa-search mr-2"></i>当前筛选条件下没有找到成绩记录。
-                <button type="button" className="text-blue-600 bg-transparent border-none text-sm underline cursor-pointer p-0" onClick={handleReset}>清除筛选条件</button>
+              <div className="ui-empty">
+                <span className="ui-empty__badge">
+                  <SearchX size={26} strokeWidth={1.8} aria-hidden />
+                </span>
+                <h2 className="ui-empty__title">当前筛选条件下没有找到成绩记录</h2>
+                <p className="ui-empty__desc">可以调整年级、考试或班级后重新筛选，也可以清除条件查看全部记录。</p>
+                <div className="ui-empty__extra flex flex-wrap items-center justify-center gap-2">
+                  <button type="button" className="ui-btn ui-btn--ghost" onClick={handleReset}>
+                    <RotateCcw size={15} strokeWidth={2.2} aria-hidden />清除筛选条件
+                  </button>
+                </div>
               </div>
             )}
           </div>
-        </div>
+        </>
       )}
 
-      <ScoreImportModal visible={importModalVisible} options={options}
+      {canScoreWrite && importModalVisible && <WorkbookImport kind="scores"
         onClose={() => setImportModalVisible(false)}
-        onImportSuccess={fetchRows} onShowResult={showResultModal} />
+        onSuccess={(counts) => { setImportCounts(counts); void fetchRows(); }} />}
+      {importCounts && !importModalVisible && <WorkbookImportNotice counts={importCounts} onDismiss={() => setImportCounts(null)} />}
       <ScoreConfirmModal mode="delete" visible={canScoreWrite && deleteConfirmVisible}
         selectedCount={selectedKeys.length} onConfirmDelete={confirmDeleteSelected}
         onCancelDelete={() => setDeleteConfirmVisible(false)} />
       <ScoreConfirmModal mode="result" visible={resultModal.show}
         result={resultModal} onCloseResult={closeResultModal} />
-
-      {/* kept because: page-header gradient + secondary-action button */}
-      <style jsx global>{`
-        .page-header {
-          background: rgb(1, 135, 108);
-          color: white;
-          padding: 2rem 0;
-          margin-bottom: 2rem;
-          border-radius: 10px;
-        }
-        a.secondary-action,
-        a.secondary-action:link,
-        a.secondary-action:visited,
-        a.secondary-action:hover,
-        a.secondary-action:active {
-          display: inline-flex; align-items: center; justify-content: center;
-          min-height: 44px; min-width: 144px; padding: 0 16px; border-radius: 12px;
-          background: rgba(255,255,255,0.72); color: #2f3a4b; font-size: 14px;
-          text-decoration: none; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-          transition: all 0.2s ease; cursor: pointer;
-        }
-        a.secondary-action:hover { background: rgba(255,255,255,0.9); color: #1a2535; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
-        }
-      `}</style>
     </div>
   );
 }

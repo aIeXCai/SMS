@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ArrowLeft, ClipboardList, Info, Lightbulb, Pencil, Plus, Save, X } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
 import { canWriteScores } from "@/lib/permissions";
 
 import type { StudentItem, ScoreOptions, DuplicateInfo, ResultModalState } from "./types";
 import { INITIAL_RESULT_MODAL } from "./types";
-import PageHeader from "./components/PageHeader";
+import PageHeader from "@/components/ui/PageHeader";
 import StudentSelector from "./components/StudentSelector";
 import ScoreGrid from "./components/ScoreGrid";
 import ErrorBanner from "./components/ErrorBanner";
@@ -122,32 +123,40 @@ export default function ScoreAddPage() {
   if (!user || !canScoreWrite) return null;
 
   return (
-    <div>
-      <PageHeader />
+    <div className="ui-page">
+      <PageHeader icon={Plus} title="手动新增成绩"
+        breadcrumb={[{ label: "成绩管理", href: "/scores" }, { label: "手动新增成绩" }]}
+        actions={[{ label: "返回列表", href: "/scores", icon: ArrowLeft }]} />
 
-      <div className="w-full px-4 mx-auto max-w-[1400px]">
+      <div>
         <div className="help-alert" role="alert">
-          <i className="fas fa-lightbulb mr-2"></i>
-          <strong>操作提示：</strong>选择学生和考试后，输入各科成绩，留空表示不录入该科目。
+          <Lightbulb size={16} strokeWidth={2.2} className="mt-0.5 shrink-0" aria-hidden />
+          <div>
+            <strong>操作提示：</strong>选择学生和考试后，输入各科成绩，留空表示不录入该科目。
+          </div>
         </div>
 
         <div className="form-card">
           <div className="form-card-header">
-            <h5 className="mb-0"><i className="fas fa-edit mr-2"></i>成绩录入表单</h5>
+            <h5>
+              <Pencil size={16} strokeWidth={2.2} aria-hidden />
+              成绩录入表单
+            </h5>
           </div>
           <div className="form-card-body">
             <form onSubmit={handleSubmit}>
-              <div className="flex flex-wrap mb-4">
-                <div className="w-full md:w-1/2">
+              <div className="mb-4 grid gap-4 md:grid-cols-2">
+                <div>
                   <StudentSelector studentQuery={studentQuery} searchLoading={searchLoading}
                     searchResults={searchResults} onQueryChange={handleStudentQueryChange}
                     onSelect={handleSelectStudent} />
                 </div>
-                <div className="w-full md:w-1/2">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    <i className="fas fa-clipboard-list mr-1"></i>选择考试 <span className="text-red-600">*</span>
+                <div>
+                  <label className="ui-label mb-1.5 flex items-center gap-1.5">
+                    <ClipboardList size={14} strokeWidth={2.2} className="text-[var(--ui-brand)]" aria-hidden />
+                    选择考试 <span className="text-[#c0392b]">*</span>
                   </label>
-                  <select className="w-full border border-gray-300 rounded px-3 py-2 focus:ring-2 focus:ring-blue-500"
+                  <select className="ui-select"
                     value={selectedExam} onChange={(e) => setSelectedExam(e.target.value)}>
                     <option value="">--- 选择考试 ---</option>
                     {(options?.exams || []).map((exam) => (
@@ -162,16 +171,17 @@ export default function ScoreAddPage() {
 
               <ErrorBanner errorMessage={errorMessage} duplicateInfo={duplicateInfo} />
 
-              <div className="flex justify-between items-center pt-3 border-t">
-                <div className="text-gray-500 text-sm">
-                  <i className="fas fa-info-circle mr-1"></i>提示：留空的科目将不会被录入系统
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ui-line)] pt-4">
+                <div className="flex items-center gap-1.5 text-[0.8rem] text-[var(--ui-ink-3)]">
+                  <Info size={14} strokeWidth={2.2} aria-hidden />
+                  提示：留空的科目将不会被录入系统
                 </div>
-                <div>
-                  <Link href="/scores" className="btn-cancel mr-2">
-                    <i className="fas fa-times mr-1"></i>取消
+                <div className="flex items-center gap-2">
+                  <Link href="/scores" className="btn-cancel">
+                    <X size={15} strokeWidth={2.4} aria-hidden />取消
                   </Link>
                   <button type="submit" className="btn-save" disabled={submitting}>
-                    <i className="fas fa-save mr-1"></i>{submitting ? "保存中..." : "保存成绩"}
+                    <Save size={15} strokeWidth={2.4} aria-hidden />{submitting ? "保存中…" : "保存成绩"}
                   </button>
                 </div>
               </div>

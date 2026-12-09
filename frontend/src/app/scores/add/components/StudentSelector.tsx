@@ -1,3 +1,4 @@
+import { User } from "lucide-react";
 import type { StudentItem } from "../types";
 
 type Props = {
@@ -17,29 +18,27 @@ export default function StudentSelector({
 }: Props) {
   return (
     <>
-      <label className="block text-sm font-medium text-gray-700 mb-1">
-        <i className="fas fa-user mr-1"></i>选择学生 <span className="text-red-600">*</span>
+      <label className="ui-label mb-1.5 flex items-center gap-1.5">
+        <User size={14} strokeWidth={2.2} className="text-[var(--ui-brand)]" aria-hidden />
+        选择学生 <span className="text-[#c0392b]">*</span>
       </label>
       <div className="student-search-container">
         <input
-          className="w-full border border-gray-300 rounded px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-          placeholder="输入学生姓名、学号或班级进行搜索..."
+          className="ui-input"
+          placeholder="输入学生姓名、学号或班级进行搜索…"
           value={studentQuery}
           onChange={(e) => onQueryChange(e.target.value)}
         />
         {(searchLoading || searchResults.length > 0) && (
           <div className="student-search-dropdown">
             {searchLoading ? (
-              <div className="student-search-loading">搜索中...</div>
+              <div className="student-search-loading">搜索中…</div>
             ) : (
               searchResults.map((item) => (
-                <div
-                  key={item.id}
-                  className="student-search-item"
-                  onClick={() => onSelect(item)}
-                >
-                  <strong>{item.name}</strong> ({item.student_id})
-                  <div className="text-sm text-gray-500">
+                <div key={item.id} className="student-search-item" onClick={() => onSelect(item)}>
+                  <span className="font-semibold text-[var(--ui-ink)]">{item.name}</span>
+                  <span className="ml-1.5 text-[0.78rem] text-[var(--ui-ink-3)]">{item.student_id}</span>
+                  <div className="mt-0.5 text-[0.75rem] text-[var(--ui-ink-3)]">
                     {item.grade_level_display}
                     {item.class_name}
                   </div>
@@ -56,31 +55,34 @@ export default function StudentSelector({
         }
         .student-search-dropdown {
           position: absolute;
-          top: 100%;
+          top: calc(100% + 4px);
           left: 0;
           right: 0;
-          background: white;
-          border: 1px solid #ced4da;
-          border-top: none;
-          border-radius: 0 0 8px 8px;
-          max-height: 200px;
+          background: #ffffff;
+          border: 1px solid var(--ui-line);
+          border-radius: 12px;
+          max-height: 220px;
           overflow-y: auto;
           z-index: 2000;
-          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+          box-shadow: 0 12px 28px -14px rgba(17, 42, 35, 0.4);
         }
         .student-search-item {
-          padding: 0.75rem;
+          padding: 0.6rem 0.85rem;
           cursor: pointer;
-          border-bottom: 1px solid #f8f9fa;
+          border-bottom: 1px solid #f2f6f4;
+          transition: background-color 0.15s ease;
+        }
+        .student-search-item:last-child {
+          border-bottom: none;
         }
         .student-search-item:hover {
-          background-color: #f8f9fa;
+          background-color: var(--ui-brand-soft);
         }
         .student-search-loading {
           padding: 0.75rem;
           text-align: center;
-          color: #6c757d;
-          font-style: italic;
+          color: var(--ui-ink-3);
+          font-size: 0.82rem;
         }
       `}</style>
     </>

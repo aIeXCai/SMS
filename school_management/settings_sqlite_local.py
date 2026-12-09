@@ -10,3 +10,4 @@ from .settings import *  # noqa: F401,F403
 
 DATABASES = deepcopy(DATABASES)
 DATABASES['default'] = deepcopy(DATABASES['sqlite'])
+SCORE_RANKING_INLINE = True

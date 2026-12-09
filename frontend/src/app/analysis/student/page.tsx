@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
+import { UserRound } from "lucide-react";
+import PageHeader from "@/components/ui/PageHeader";
 
 type GradeOption = {
   value: string;
@@ -90,51 +92,28 @@ export default function StudentAnalysisEntryPage() {
     setShowStudentDropdown(false);
   };
 
-  const loadDefaultGradeOptions = () => {
-    setGradeOptions([
-      { value: "高一", display_name: "高一" },
-      { value: "高二", display_name: "高二" },
-      { value: "高三", display_name: "高三" },
-    ]);
-  };
-
   const loadGradeOptions = async () => {
     try {
       const data = await api.get<{ grade_levels: GradeOption[] }>('/scores/options/');
-      let gradeLevels: GradeOption[] = (data.grade_levels || []).map((item) => ({
+      const gradeLevels: GradeOption[] = (data.grade_levels || []).map((item) => ({
         value: item.value,
         display_name: item.label || item.display_name || item.value,
       }));
 
-      // Subject teacher: only show grades they teach
-      if (user?.role === "subject_teacher" && user.teaching_classes?.length) {
-        const teachingGrades = [...new Set(user.teaching_classes.map((c) => c.grade_level))];
-        gradeLevels = gradeLevels.filter((g) => teachingGrades.includes(g.value));
-        // Auto-select if only one grade
-        if (gradeLevels.length === 1) {
-          setSelectedGrade(gradeLevels[0].value);
-          setGradeDropdownText(gradeLevels[0].display_name);
-        }
+      if (user?.role === "subject_teacher" && gradeLevels.length === 1) {
+        setSelectedGrade(gradeLevels[0].value);
+        setGradeDropdownText(gradeLevels[0].display_name);
       }
 
-      if (gradeLevels.length > 0) {
-        setGradeOptions(gradeLevels);
-      } else {
-        loadDefaultGradeOptions();
-      }
+      setGradeOptions(gradeLevels);
     } catch (error) {
       console.error("获取年级数据失败:", error);
-      loadDefaultGradeOptions();
+      setGradeOptions([]);
     }
   };
 
   const initializeData = async () => {
-    try {
-      await loadGradeOptions();
-    } catch (error) {
-      console.error("初始化数据失败:", error);
-      loadDefaultGradeOptions();
-    }
+    await loadGradeOptions();
   };
 
   const updateClassOptions = async (gradeValue: string) => {
@@ -304,19 +283,10 @@ export default function StudentAnalysisEntryPage() {
   if (!user && !token) return null;
 
   return (
-    <div ref={rootRef}>
-      <div className="page-header">
-        <div className="w-full px-4 mx-auto max-w-[1400px]">
-          <div className="flex flex-wrap items-center">
-            <div className="w-full md:w-2/3">
-              <h1><i className="fas fa-user-graduate mr-3"></i>个人成绩分析</h1>
-              <p className="mb-0 opacity-75">深入分析个人学业表现，提供多维度数据洞察</p>
-            </div>
-          </div>
-        </div>
-      </div>
+    <div className="ui-page" ref={rootRef}>
+      <PageHeader title="个人成绩分析" description="深入分析个人学业表现，提供多维度数据洞察" icon={UserRound} />
 
-      <div className="w-full px-4 mx-auto max-w-[1400px]">
+      <div className="w-full">
         <div className="filter-card">
           <div className="filter-card-header">
             <h5 className="mb-0"><i className="fas fa-filter mr-2"></i>筛选条件</h5>
@@ -469,13 +439,6 @@ export default function StudentAnalysisEntryPage() {
 
       {/* kept because: page-header gradient, filter-card styles, analysis-card complex hover/transition, class-dropdown custom component, tips-alert gradient, reveal-card animation */}
       <style jsx global>{`
-        .page-header {
-          background: rgb(1, 135, 108);
-          color: white;
-          padding: 2rem 0;
-          margin-bottom: 2rem;
-          border-radius: 10px;
-        }
         .filter-card {
           border: none;
           background: white;
@@ -609,10 +572,6 @@ export default function StudentAnalysisEntryPage() {
         @media (max-width: 768px) {
           .class-dropdown-menu {
             max-height: 200px;
-          }
-          .page-header {
-            padding: 1rem 0;
-            margin-bottom: 1rem;
           }
           .analysis-card-body {
             padding: 1.5rem;

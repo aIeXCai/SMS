@@ -16,7 +16,7 @@ def update_all_rankings_async(exam_id, grade_level=None, *args, **kwargs):
     """
     print(f"开始优化版异步更新完整排名，考试ID: {exam_id}")
     start_time = time.time()
-    
+
     try:
         # 检查考试是否存在
         try:
@@ -31,7 +31,9 @@ def update_all_rankings_async(exam_id, grade_level=None, *args, **kwargs):
             }
         
         # 获取需要更新排名的年级
-        if grade_level:
+        if exam.participant_snapshot is not None:
+            grade_levels = [exam.grade_level]
+        elif grade_level:
             grade_levels = [grade_level]
         else:
             # grade_level 参数实际是 cohort 格式（如"初中2023级"）
@@ -88,15 +90,42 @@ def update_grade_rankings_optimized(exam, grade_level):
     """
     import time
     start_time = time.time()
+    dense = exam.rules_snapshot.get('rank_mode') == 'dense'
+    participants = exam.resolved_participants()
+    classroom_by_student = (
+        {pk: row['class_id'] for pk, row in participants.items()} if participants is not None else None
+    )
+    if classroom_by_student is not None and grade_level != exam.grade_level:
+        return {'success': True, 'updated_count': 0}
+    scores = Score.objects.filter(exam=exam)
+    if classroom_by_student is None:
+        scores = scores.filter(student__cohort=grade_level)
+    ranked_scores = scores if classroom_by_student is None else scores.filter(student_id__in=classroom_by_student)
+    if exam.rules_snapshot and classroom_by_student is None:
+        included_subjects = exam.exam_subjects.filter(include_total=True).values_list('subject_code', flat=True)
+        total_scores = ranked_scores.filter(subject__in=included_subjects)
+    else:
+        total_scores = ranked_scores
+
+    def classroom_of(row):
+        if classroom_by_student is None:
+            return row['student__current_class_id']
+        return classroom_by_student.get(row['student_id'])
     
     # 获取该年级所有学生的总分
     # grade_level 参数实际是 cohort 格式（如"初中2023级"）
-    students_total_scores = list(Score.objects.filter(
-        exam=exam,
-        student__cohort=grade_level
-    ).values('student_id', 'student__current_class_id').annotate(
-        total_score=Sum('score_value')
-    ).order_by('-total_score', 'student_id'))  # 添加student_id确保排序稳定
+    if classroom_by_student is not None:
+        from .services.class_snapshot import exam_subjects, exam_values
+
+        _, complete_totals = exam_values(exam, classroom_by_student, exam_subjects(exam))
+        students_total_scores = [
+            {'student_id': pk, 'total_score': value}
+            for pk, value in sorted(complete_totals.items(), key=lambda item: (-item[1], item[0]))
+        ]
+    else:
+        students_total_scores = list(total_scores.filter(score_value__isnull=False).values('student_id', 'student__current_class_id').annotate(
+            total_score=Sum('score_value')
+        ).order_by('-total_score', 'student_id'))
     
     print(f"  获取到 {len(students_total_scores)} 个学生的总分数据")
     
@@ -113,7 +142,7 @@ def update_grade_rankings_optimized(exam, grade_level):
         total_score = student_data['total_score'] or 0
         
         if previous_score is not None and total_score != previous_score:
-            current_rank = i + 1
+            current_rank = current_rank + 1 if dense else i + 1
         
         grade_rank_map[student_id] = current_rank
         previous_score = total_score
@@ -121,7 +150,7 @@ def update_grade_rankings_optimized(exam, grade_level):
     # 2. 按班级分组计算班级总分排名
     class_students = {}
     for student_data in students_total_scores:
-        class_id = student_data['student__current_class_id']
+        class_id = classroom_of(student_data)
         if class_id not in class_students:
             class_students[class_id] = []
         class_students[class_id].append(student_data)
@@ -142,7 +171,7 @@ def update_grade_rankings_optimized(exam, grade_level):
             total_score = student_data['total_score'] or 0
             
             if previous_score is not None and total_score != previous_score:
-                current_rank = i + 1
+                current_rank = current_rank + 1 if dense else i + 1
             
             class_rank_map[student_id] = current_rank
             previous_score = total_score
@@ -151,19 +180,7 @@ def update_grade_rankings_optimized(exam, grade_level):
     
     print(f"  总分排名计算完成")
     
-    # 3. 获取所有科目 - 修复重复问题
-    # 修复subjects查询 - 使用set直接去重避免Django ORM的distinct问题
-    from django.db import connection
-    
-    # 使用原生SQL确保真正的去重
-    with connection.cursor() as cursor:
-        cursor.execute("""
-            SELECT DISTINCT subject
-            FROM students_grades_score s
-            INNER JOIN students_grades_student st ON s.student_id = st.id
-            WHERE s.exam_id = %s AND st.cohort = %s
-        """, [exam.id, grade_level])
-        subjects_list = [row[0] for row in cursor.fetchall()]
+    subjects_list = list(ranked_scores.order_by('subject').values_list('subject', flat=True).distinct())
     
     print(f"Found {len(subjects_list)} subjects to process: {subjects_list}")
     
@@ -178,13 +195,15 @@ def update_grade_rankings_optimized(exam, grade_level):
     
     for subject in subjects_list:
         # 年级科目排名
-        subject_scores = list(Score.objects.filter(
-            exam=exam,
-            subject=subject,
-            student__cohort=grade_level
-        ).values('student_id', 'student__current_class_id', 'score_value').order_by(
-            '-score_value', 'student_id'
-        ))
+        subject_scores = list(ranked_scores.filter(subject=subject)
+                              .values('student_id', 'student__current_class_id', 'score_value'))
+        if exam.rules_snapshot.get('absent_mode') == 'zero':
+            for row in subject_scores:
+                if row['score_value'] is None:
+                    row['score_value'] = 0
+        else:
+            subject_scores = [row for row in subject_scores if row['score_value'] is not None]
+        subject_scores.sort(key=lambda row: (-row['score_value'], row['student_id']))
         
         # 年级科目排名
         grade_subject_rank_map = {}
@@ -196,7 +215,7 @@ def update_grade_rankings_optimized(exam, grade_level):
             score_value = score_data['score_value'] or 0
             
             if previous_score is not None and score_value != previous_score:
-                current_rank = i + 1
+                current_rank = current_rank + 1 if dense else i + 1
             
             grade_subject_rank_map[student_id] = current_rank
             previous_score = score_value
@@ -206,7 +225,7 @@ def update_grade_rankings_optimized(exam, grade_level):
         # 班级科目排名
         class_subject_students = {}
         for score_data in subject_scores:
-            class_id = score_data['student__current_class_id']
+            class_id = classroom_of(score_data)
             if class_id not in class_subject_students:
                 class_subject_students[class_id] = []
             class_subject_students[class_id].append(score_data)
@@ -228,7 +247,7 @@ def update_grade_rankings_optimized(exam, grade_level):
                 score_value = score_data['score_value'] or 0
                 
                 if previous_score is not None and score_value != previous_score:
-                    current_rank = i + 1
+                    current_rank = current_rank + 1 if dense else i + 1
                 
                 class_subject_rank_map[student_id] = current_rank
                 previous_score = score_value
@@ -241,10 +260,7 @@ def update_grade_rankings_optimized(exam, grade_level):
     
     # 5. 批量更新所有排名
     print(f"  开始批量更新排名...")
-    scores_to_update = Score.objects.filter(
-        exam=exam,
-        student__cohort=grade_level
-    )
+    scores_to_update = scores.select_related('student')
     
     update_list = []
     processed_count = 0
@@ -252,26 +268,27 @@ def update_grade_rankings_optimized(exam, grade_level):
     for score in scores_to_update:
         student_id = score.student_id
         subject = score.subject
-        class_id = score.student.current_class_id
+        class_id = score.student.current_class_id if classroom_by_student is None else classroom_by_student.get(student_id)
         
         # 更新总分排名
-        score.total_score_rank_in_grade = grade_rank_map.get(student_id, 999)
+        missing_rank = None if classroom_by_student is not None and student_id in classroom_by_student else 999
+        score.total_score_rank_in_grade = grade_rank_map.get(student_id, missing_rank)
         if class_id and class_id in class_rank_maps:
-            score.total_score_rank_in_class = class_rank_maps[class_id].get(student_id, 999)
+            score.total_score_rank_in_class = class_rank_maps[class_id].get(student_id, missing_rank)
         else:
-            score.total_score_rank_in_class = 999
+            score.total_score_rank_in_class = missing_rank
         
         # 更新科目排名
         if subject in subject_grade_rank_maps:
-            score.grade_rank_in_subject = subject_grade_rank_maps[subject].get(student_id, 999)
+            score.grade_rank_in_subject = subject_grade_rank_maps[subject].get(student_id)
         else:
-            score.grade_rank_in_subject = 999
+            score.grade_rank_in_subject = missing_rank
             
         if (subject in subject_class_rank_maps and 
             class_id and class_id in subject_class_rank_maps[subject]):
-            score.class_rank_in_subject = subject_class_rank_maps[subject][class_id].get(student_id, 999)
+            score.class_rank_in_subject = subject_class_rank_maps[subject][class_id].get(student_id)
         else:
-            score.class_rank_in_subject = 999
+            score.class_rank_in_subject = missing_rank
         
         update_list.append(score)
         processed_count += 1

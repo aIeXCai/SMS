@@ -6,6 +6,7 @@ from .exam import (
 from .score import Score
 from .filter import SavedFilterRule, FilterResultSnapshot
 from .calendar import CalendarEvent
+from .teaching import SchoolYear, SchoolTerm, TeachingSettings
 
 __all__ = [
     # 学生相关

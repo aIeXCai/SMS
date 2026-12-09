@@ -16,6 +16,10 @@ class _RolePermissionBase(permissions.BasePermission):
         )
 
 
+class IsAdmin(_RolePermissionBase):
+    allowed_roles = frozenset({"admin"})
+
+
 class IsAdminOrStaff(_RolePermissionBase):
     allowed_roles = frozenset({"admin", "staff"})
 

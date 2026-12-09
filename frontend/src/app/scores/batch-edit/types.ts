@@ -16,7 +16,7 @@ export type EditDetail = {
     date: string;
   };
   subjects: SubjectOption[];
-  existing_scores: Record<string, number>;
+  existing_scores: Record<string, number | "缺考">;
   subject_max_scores: Record<string, number>;
 };
 

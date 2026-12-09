@@ -53,6 +53,13 @@ describe("ExamFilterBar", () => {
     expect(screen.getAllByText("高一")[0]).toBeInTheDocument();
   });
 
+  it("only offers grades configured for the selected academic year", () => {
+    const options = { ...mockOptions, grades_by_year: { "2024-2025": [mockOptions.grade_levels[0]] } };
+    render(<ExamFilterBar {...baseProps({ options, academicYear: "2024-2025", gradeLevelDropdownOpen: true })} />);
+    expect(screen.getByText("高一")).toBeInTheDocument();
+    expect(screen.queryByText("高二")).not.toBeInTheDocument();
+  });
+
   it("renders filter and reset buttons", () => {
     render(<ExamFilterBar {...baseProps()} />);
     expect(screen.getByText("筛选")).toBeInTheDocument();

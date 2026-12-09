@@ -1,6 +1,11 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .ai_agent.views import ScoreAgentQueryView
+from .views.workbook_import import WorkbookImportView
+from .views.teaching import (
+    TeachingCatalogView, TeachingClassView, TeachingGradeView, TeachingRulesView,
+    TeachingSettingsView, TeachingSubjectView,
+)
 from .api_views import (
     StudentViewSet,
     ClassViewSet,
@@ -22,6 +27,14 @@ router.register(r'exams', ExamViewSet)
 router.register(r'scores', ScoreViewSet)
 
 urlpatterns = [
+    path('students/workbook-import', WorkbookImportView.as_view(kind='students')),
+    path('scores/workbook-import', WorkbookImportView.as_view(kind='scores')),
+    path('teaching-settings', TeachingSettingsView.as_view(), name='teaching-settings'),
+    path('teaching-settings/catalog', TeachingCatalogView.as_view()),
+    path('teaching-settings/grades', TeachingGradeView.as_view()),
+    path('teaching-settings/classes', TeachingClassView.as_view()),
+    path('teaching-settings/subjects', TeachingSubjectView.as_view()),
+    path('teaching-settings/rules', TeachingRulesView.as_view()),
     # AI Agent V3 ReAct
     path('ai/agent/query/', ScoreAgentQueryView.as_view()),
     path('ai/agent/query', ScoreAgentQueryView.as_view()),

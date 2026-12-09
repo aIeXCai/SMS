@@ -4,7 +4,7 @@ export type ScoreRow = {
   record_key: string;
   student_id: number;
   exam_id: number;
-  total_score: number;
+  total_score: number | null;
   grade_rank: number | null;
   student: {
     student_id: string;
@@ -19,7 +19,7 @@ export type ScoreRow = {
     academic_year: string;
     date: string;
   };
-  scores: Record<string, number>;
+  scores: Record<string, number | "缺考">;
 };
 
 export type ScoreListResponse = {
@@ -42,6 +42,7 @@ export type ScoreOptions = {
   academic_years: Option[];
   sort_by_options: Option[];
   grade_levels: Option[];
+  grades_by_year?: Record<string, Option[]>;
   class_name_choices: Option[];
   subjects: Option[];
 };
